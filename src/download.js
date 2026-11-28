@@ -7,6 +7,7 @@ import { loadSubtitleAsVtt, parseVttCues, cuesToSrt } from './subtitles.mjs';
 import { bufferingSettings } from './prefetch.mjs';
 import { openStore, removeUnusedStores, IdbStore, FileStore } from './segment-store.mjs';
 import { segmentKey, parseRange } from './stream-cache.mjs';
+import { loadFolderPref, saveFolderPref, usableFolder } from './folder-pref.mjs';
 import { registerCacheScheme } from './cache-shaka.mjs';
 
 const $ = id => document.getElementById(id);
@@ -109,25 +110,64 @@ removeUnusedStores().catch(() => {});
 const folderPossible = typeof window.showDirectoryPicker === 'function' && params.get('autostart') !== '1';
 let folder = null; // { dir, store } once a folder was chosen
 
-function setupFolderOption() {
-  if (!folderPossible) return;
-  const ext = globalThis.chrome && globalThis.chrome.extension;
-  $('folder-note').textContent = ext && ext.inIncognitoContext
-    ? 'Incognito windows keep downloads in memory until they are saved. With this, the parts go to disk as they arrive (a temporary folder next to the file, removed when it is done).'
-    : 'The parts wait in a temporary folder next to the file and are removed when it is done.';
-  $('folder-field').hidden = false;
+// The option and the folder are remembered (src/folder-pref.mjs): on disk in normal windows, until
+// the last private window closes in incognito.
+let savedFolder = null; // the remembered FileSystemDirectoryHandle
+let prefLoaded = Promise.resolve();
+
+function showSavedFolder() {
+  $('folder-current').textContent = savedFolder ? `Folder: ${savedFolder.name}` : '';
+  $('folder-change').textContent = savedFolder ? 'Change folder' : 'Choose folder';
 }
 
-// Called first in the Start click (the picker needs that click). Resolves null when the option is
-// off; throws when the user closes the picker.
-async function chooseFolder(fileName) {
-  if (!folderPossible || !$('to-folder').checked) return null;
+async function pickFolder() {
   let dir;
   try {
     dir = await window.showDirectoryPicker({ id: 'sap-download', mode: 'readwrite' });
   } catch (e) {
     throw new Error(e && e.name === 'AbortError' ? 'No folder chosen.' : `Could not use that folder (${(e && e.message) || e}).`);
   }
+  savedFolder = dir;
+  await saveFolderPref({ on: $('to-folder').checked, dir });
+  showSavedFolder();
+  return dir;
+}
+
+function setupFolderOption() {
+  if (!folderPossible) return;
+  const ext = globalThis.chrome && globalThis.chrome.extension;
+  $('folder-note').textContent = ext && ext.inIncognitoContext
+    ? 'Incognito windows keep downloads in memory until they are saved. With this, the parts go to disk as they arrive (a temporary folder next to the file, removed when it is done). Your choice is remembered until you close all private windows.'
+    : 'The parts wait in a temporary folder next to the file and are removed when it is done. Your choice is remembered.';
+  $('folder-field').hidden = false;
+  prefLoaded = loadFolderPref().then((pref) => {
+    savedFolder = pref.dir;
+    // a tick made before the saved choice arrived wins
+    if (pref.on) $('to-folder').checked = true;
+    showSavedFolder();
+    state.folderPrefLoaded = true;
+  });
+  $('to-folder').addEventListener('change', async () => {
+    await prefLoaded; // keep a remembered folder that has not been read yet
+    saveFolderPref({ on: $('to-folder').checked, dir: savedFolder });
+  });
+  $('folder-change').addEventListener('click', async () => {
+    try {
+      await pickFolder();
+      $('to-folder').checked = true;
+      await saveFolderPref({ on: true, dir: savedFolder });
+    } catch (e) {
+      if (!/No folder chosen/.test(e.message)) setStatus(e.message, 'error');
+    }
+  });
+}
+
+// Called first in the Start click (the picker or the permission prompt needs that click). Resolves
+// null when the option is off; throws when the user closes the picker.
+async function chooseFolder(fileName) {
+  if (!folderPossible || !$('to-folder').checked) return null;
+  await prefLoaded;
+  const dir = (await usableFolder(savedFolder)) || await pickFolder();
   const store = await FileStore.open(dir, `${fileName}.parts`);
   folder = { dir, store };
   state.storage = 'folder';
@@ -305,6 +345,7 @@ async function main() {
       controller = new AbortController();
       $('start').disabled = true;
       $('to-folder').disabled = true;
+      $('folder-change').disabled = true;
       $('cancel').hidden = false;
       $('progress').hidden = false;
       state.state = 'downloading';
@@ -437,6 +478,7 @@ async function main() {
     controller = new AbortController();
     $('start').disabled = true;
     $('to-folder').disabled = true;
+    $('folder-change').disabled = true;
     quality.disabled = true;
     audioSel.disabled = true;
     lockSubtitleChoices();

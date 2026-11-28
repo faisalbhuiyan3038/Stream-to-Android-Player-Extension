@@ -215,3 +215,39 @@ test('incognito: "save straight to a folder" is offered (with the memory note) a
   assert.match(names[0], /^Private Clip\.mp4:\d+$/);
   assert.ok(Number(names[0].split(':')[1]) > 100000, JSON.stringify(names));
 });
+
+test('incognito: the next download page remembers the option and the folder (no picker)', async () => {
+  await incognito(`openDownloadPage(${JSON.stringify({ url: HLS, subtitles: [], title: 'Private Again' })})`);
+  const target = await until(async () => {
+    const { targetInfos } = await cdp.send('Target.getTargets');
+    const normalCtx = targetInfos.find(t => t.type === 'page' && t.url.includes('/p/secure')).browserContextId;
+    return targetInfos.find(t => t.type === 'page' && t.url.includes('download.html') && t.url.includes('Again') && t.browserContextId !== normalCtx);
+  });
+  assert.ok(target, 'second incognito download page not found');
+  const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: false });
+  const inPage = expression => evaluateIn(sessionId, expression);
+  assert.ok(await until(() => inPage(`window._download && window._download.state === 'ready' && !!window._download.folderPrefLoaded`)), 'not ready');
+  const shown = await inPage(`({ on: document.getElementById('to-folder').checked, folder: document.getElementById('folder-current').textContent, note: document.getElementById('folder-note').textContent })`);
+  assert.equal(shown.on, true, 'option not remembered');
+  assert.equal(shown.folder, 'Folder: picked');
+  assert.match(shown.note, /remembered until you close all private windows/);
+  await inPage(`(() => {
+    window.showDirectoryPicker = async () => { throw new Error('the picker opened'); };
+    document.getElementById('start').click();
+  })()`);
+  const done = await until(() => inPage(`['done', 'error'].includes(window._download.state) && JSON.stringify(window._download)`), { timeout: 30000 });
+  assert.equal(JSON.parse(done).state, 'done', done);
+  const names = await inPage(`(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('picked');
+    const out = [];
+    for await (const [name] of dir.entries()) out.push(name);
+    return out.sort();
+  })()`);
+  assert.deepEqual(names, ['Private Again.mp4', 'Private Clip.mp4']);
+  // the normal window's pages do not see the private choice
+  const page = await ctx.newPage();
+  await page.goto(`chrome-extension://${extId}/download.html?url=${encodeURIComponent(HLS)}&title=Normal`);
+  assert.ok(await until(() => page.evaluate(() => window._download && window._download.state === 'ready' && window._download.folderPrefLoaded)));
+  assert.equal(await page.isChecked('#to-folder'), false, 'the private choice leaked into normal windows');
+  await page.close();
+});

@@ -752,6 +752,11 @@ async function downloadVia(mediaUrl, title = 'Test Clip', extra = '') {
   await page.goto(`chrome-extension://${extId}/download.html?url=${encodeURIComponent(mediaUrl)}&title=${encodeURIComponent(title)}${extra}`);
   const ready = await until(() => page.evaluate(() => window._download && ['ready', 'error'].includes(window._download.state) && window._download), { timeout: 20000 });
   assert.equal(ready && ready.state, 'ready', `not ready: ${JSON.stringify(ready)}`);
+  // a browser download, even if an earlier test left "save straight to a folder" remembered
+  if (await page.isVisible('#folder-field')) {
+    await until(() => page.evaluate(() => window._download.folderPrefLoaded));
+    await page.uncheck('#to-folder');
+  }
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.click('#start')]);
   const file = path.join(os.tmpdir(), `sap-dl-${Date.now()}-${download.suggestedFilename()}`);
   await download.saveAs(file);
@@ -1033,6 +1038,39 @@ test('download: "save straight to a folder" for a plain file', async () => {
   assert.equal(r.state.state, 'done', JSON.stringify(r.state));
   assert.deepEqual(r.names, ['Folder Plain.webm']);
   assert.ok(Buffer.from(r.files['Folder Plain.webm'], 'base64').equals(fs.readFileSync(path.join(__dirname, 'fixtures', 'clip.webm'))));
+});
+
+test('download: the folder option and the folder are remembered; the next download does not ask', async () => {
+  // the tests above ticked the option and picked "picked"
+  const page = await ctx.newPage();
+  await page.goto(`chrome-extension://${extId}/download.html?url=${encodeURIComponent(`${ORIGIN}/media/real.webm`)}&title=Again`);
+  assert.ok(await until(() => page.evaluate(() => window._download && window._download.state === 'ready' && window._download.folderPrefLoaded)), 'not ready');
+  assert.equal(await page.isChecked('#to-folder'), true, 'option not remembered');
+  assert.equal(await page.textContent('#folder-current'), 'Folder: picked');
+  assert.equal(await page.textContent('#folder-change'), 'Change folder');
+  await page.evaluate(() => { window.showDirectoryPicker = async () => { throw new Error('the picker opened'); }; });
+  await page.click('#start');
+  const done = await until(() => page.evaluate(() => ['done', 'error'].includes(window._download.state) && window._download), { timeout: 30000 });
+  assert.equal(done.state, 'done', JSON.stringify(done));
+  const names = await page.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('picked');
+    const out = [];
+    for await (const [name] of dir.entries()) out.push(name);
+    return out.sort();
+  });
+  assert.deepEqual(names, ['Again.webm', 'Folder Plain.webm']);
+  await page.close();
+  // unticking is remembered too
+  const next = await ctx.newPage();
+  await next.goto(`chrome-extension://${extId}/download.html?url=${encodeURIComponent(`${ORIGIN}/media/real.webm`)}&title=Off`);
+  assert.ok(await until(() => next.evaluate(() => window._download && window._download.state === 'ready' && window._download.folderPrefLoaded)));
+  await next.uncheck('#to-folder');
+  await next.waitForTimeout(500); // the choice is written in the background
+  await next.reload();
+  assert.ok(await until(() => next.evaluate(() => window._download && window._download.state === 'ready' && window._download.folderPrefLoaded)));
+  assert.equal(await next.isChecked('#to-folder'), false);
+  assert.equal(await next.textContent('#folder-current'), 'Folder: picked', 'the folder is kept while the option is off');
+  await next.close();
 });
 
 test('⬇️ in the page menu opens the downloader with the stream and its cleaned title', async () => {
