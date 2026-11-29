@@ -451,9 +451,16 @@ async function main() {
     o.textContent = [a.label, a.language !== 'und' ? a.language : '', a.channels ? `${a.channels} ch` : ''].filter(Boolean).join(' · ') || 'Audio';
     audioSel.appendChild(o);
   }
-  // Prefer the browser's language for audio
-  const lang = (navigator.language || '').split('-')[0];
-  const preferred = info.audios.find(a => a.language && a.language.split('-')[0] === lang);
+  // Preferred quality and audio language (popup Download tab; vid-downloader km()/Em())
+  const prefHeight = Number(settings.preferredResolution) || 0;
+  if (prefHeight && info.videos.length) {
+    const fit = info.videos.filter(v => v.height && v.height <= prefHeight);
+    const pick = fit.length ? fit[0] : info.videos[info.videos.length - 1]; // best that fits, else the lowest
+    quality.value = String(pick.id);
+  }
+  const langPref = settings.preferredAudioLanguage || 'browser';
+  const lang = langPref === 'browser' ? (navigator.language || '').split('-')[0] : langPref === 'none' ? '' : langPref;
+  const preferred = lang && info.audios.find(a => a.language && a.language.split('-')[0] === lang);
   if (preferred) audioSel.value = String(preferred.id);
   // What the player was playing (and has in its cache)
   const vh = Number(params.get('vh')) || 0;

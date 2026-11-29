@@ -137,16 +137,16 @@
 - [x] 7.2 Engine A keeps refusing live and hands it to B with a message.
 
 ### Phase 8: Conveniences
-- [ ] 8.1 **Preselection on the download page.** Preferred resolution (`km` bg:1072) and audio language (`Em` bg:1050, the `Ft` language table).
+- [x] 8.1 **Preselection on the download page.** Preferred resolution (`km` bg:1072) and audio language (`Em` bg:1050, the `Ft` language table).
 - [ ] 8.2 **Download queue.** `maxConcurrentDownloads`, default 3; the background opens queued download pages.
-- [ ] 8.3 **Shortcut "Download latest on this tab"** (`wp` bg:8113): `downloadLatestMediaTypes`, `skipDownloadedLatestMedia`.
+- [x] 8.3 (command `download-latest`, no default key: set it in the browser's shortcut settings) **Shortcut "Download latest on this tab"** (`wp` bg:8113): `downloadLatestMediaTypes`, `skipDownloadedLatestMedia`.
 - [ ] 8.4 **Smart naming.**
   - Port the rules engine (bg:4740-4881) and the `smart-naming/` editor page, linked from the popup.
   - `cleanPageTitle` remains the default when no rule matches.
-- [ ] 8.5 **Filenames.**
+- [~] 8.5 (`downloadSafeName` = bg:375 Pe for browser downloads; `_audio` suffix setting `addMediaTypeSuffix`) **Filenames.**
   - Port the sanitizer `Pe` (bg:375): reserved names, `\p{Cf}`, a 248-byte cap. It goes into `safeFileName` / `shared.js`.
   - The `_audio`/`_subtitles` suffix setting.
-- [ ] 8.6 **Settings.** vid-downloader settings with no equivalent here get popup controls (Download tab).
+- [x] 8.6 (popup Download tab: engine, preferred quality / audio language, audio-only format, live container, look inside unknown answers, smallest file) **Settings.** vid-downloader settings with no equivalent here get popup controls (Download tab).
 
 ### Phase 9: Native host = CoApp equivalent
 - [ ] 9.1 **ffmpeg download in `host.py`.** A new `ffmpeg` action in `native-host/host.py` runs native ffmpeg with Engine B's argument builder.

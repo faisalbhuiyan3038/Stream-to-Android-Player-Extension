@@ -211,6 +211,96 @@
           <span class="toggle-slider"></span>
         </label>
       </div>
+
+      <div class="setting-row column">
+        <div class="setting-label">
+          <span class="setting-title">Download engine</span>
+          <span class="setting-desc">Automatic: this extension's fast engine, and ffmpeg (from vid-downloader) when the fast one cannot do a stream. ffmpeg also records live streams and saves audio only</span>
+        </div>
+        <select id="download-engine" class="select-dropdown">
+          <option value="auto">Automatic</option>
+          <option value="a">Fast (parallel pieces, MP4)</option>
+          <option value="b">ffmpeg</option>
+        </select>
+      </div>
+
+      <div class="setting-row column">
+        <div class="setting-label">
+          <span class="setting-title">Preferred quality</span>
+          <span class="setting-desc">Chosen first on the download page</span>
+        </div>
+        <select id="preferred-resolution" class="select-dropdown">
+          <option value="best">Best</option>
+          <option value="2160">2160p</option>
+          <option value="1440">1440p</option>
+          <option value="1080">1080p</option>
+          <option value="720">720p</option>
+          <option value="480">480p</option>
+          <option value="360">360p</option>
+        </select>
+        <div class="setting-label" style="margin-top: 8px;">
+          <span class="setting-title">Preferred audio language</span>
+        </div>
+        <select id="preferred-audio-language" class="select-dropdown">
+          <option value="browser">The browser's language</option>
+          <option value="none">The stream's default</option>
+          <option value="en">English</option>
+          <option value="es">Spanish</option>
+          <option value="fr">French</option>
+          <option value="de">German</option>
+          <option value="hi">Hindi</option>
+          <option value="bn">Bengali</option>
+          <option value="ar">Arabic</option>
+          <option value="ja">Japanese</option>
+          <option value="ko">Korean</option>
+          <option value="zh">Chinese</option>
+        </select>
+      </div>
+
+      <div class="setting-row column">
+        <div class="setting-label">
+          <span class="setting-title">Audio only: format</span>
+          <span class="setting-desc">Best keeps the audio as it is (no quality loss)</span>
+        </div>
+        <select id="audio-container" class="select-dropdown">
+          <option value="best">Best (as it is)</option>
+          <option value="m4a">M4A (AAC)</option>
+          <option value="mp3">MP3</option>
+        </select>
+        <div class="setting-label" style="margin-top: 8px;">
+          <span class="setting-title">Live recordings: container</span>
+        </div>
+        <select id="live-container" class="select-dropdown">
+          <option value="mkv">MKV (safest if the recording stops suddenly)</option>
+          <option value="fmp4">Fragmented MP4</option>
+          <option value="mp4">MP4</option>
+        </select>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-label">
+          <span class="setting-title">Look inside unknown answers</span>
+          <span class="setting-desc">Reads the first bytes of answers with a generic type (text, octet-stream) to find disguised playlists and videos</span>
+        </div>
+        <label class="toggle">
+          <input type="checkbox" id="toggle-extend-detection" checked>
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+
+      <div class="setting-row column">
+        <div class="setting-label">
+          <span class="setting-title">Smallest video file listed</span>
+          <span class="setting-desc">Files smaller than this (previews, ads) are not listed; playlists always are</span>
+        </div>
+        <select id="min-file-size" class="select-dropdown">
+          <option value="0">Any size</option>
+          <option value="100">100 KB</option>
+          <option value="200">200 KB</option>
+          <option value="1024">1 MB</option>
+          <option value="5120">5 MB</option>
+        </select>
+      </div>
     </section>
 
     <section class="tab-panel" id="panel-menu" role="tabpanel" aria-labelledby="tab-menu" data-panel="menu" hidden>

@@ -189,6 +189,9 @@
         "default": "Alt+Shift+A"
       },
       "description": "Change the audio effects preset"
+    },
+    "download-latest": {
+      "description": "Download the newest stream found on this tab"
     }
   },
   "content_security_policy": {

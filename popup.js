@@ -34,7 +34,14 @@ const defaults = {
   cacheWholeVideo: true,
   cacheLimitGB: 0,
   downloadMethod: 'browser',
-  askWhereToSave: false
+  askWhereToSave: false,
+  downloadEngine: 'auto',
+  preferredResolution: 'best',
+  preferredAudioLanguage: 'browser',
+  audioContainerPreference: 'best',
+  liveRecordingContainerPreference: 'mkv',
+  extendDetection: true,
+  minFileSizeKB: 200
 };
 
 let currentDomain = '';
@@ -97,6 +104,21 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   document.getElementById('toggle-ask-save').checked = !!settings.askWhereToSave;
   document.getElementById('toggle-ask-save').addEventListener('change', e => saveSettings({ askWhereToSave: e.target.checked }));
+  // Download tab: the features from vid-downloader
+  const bindSelect = (id, key, toValue = v => v) => {
+    const el = document.getElementById(id);
+    el.value = String(settings[key]);
+    if (el.value !== String(settings[key])) el.value = el.options[0].value;
+    el.addEventListener('change', e => saveSettings({ [key]: toValue(e.target.value) }));
+  };
+  bindSelect('download-engine', 'downloadEngine');
+  bindSelect('preferred-resolution', 'preferredResolution');
+  bindSelect('preferred-audio-language', 'preferredAudioLanguage');
+  bindSelect('audio-container', 'audioContainerPreference');
+  bindSelect('live-container', 'liveRecordingContainerPreference');
+  bindSelect('min-file-size', 'minFileSizeKB', Number);
+  document.getElementById('toggle-extend-detection').checked = settings.extendDetection !== false;
+  document.getElementById('toggle-extend-detection').addEventListener('change', e => saveSettings({ extendDetection: e.target.checked }));
 
   if (platform === 'android') {
     document.getElementById('android-player').value = settings.androidPlayer;

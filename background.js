@@ -140,7 +140,9 @@ let settings = {
   downloadEngine: 'auto', // download page: 'auto' (A, then B when A fails) | 'a' | 'b' (vid-downloader's ffmpeg)
   audioContainerPreference: 'best', // Engine B audio extraction: 'best' (copy) | 'mp3' | 'm4a'
   liveRecordingContainerPreference: 'mkv', // Engine B live recordings: 'mkv' | 'fmp4' | 'mp4'
-  addMediaTypeSuffix: true // "<title>_audio" / "<title>_subtitles" for extracted files
+  addMediaTypeSuffix: true, // "<title>_audio" / "<title>_subtitles" for extracted files
+  preferredResolution: 'best', // download page preselection: 'best' | height ('1080', '720', …) (vid-downloader km)
+  preferredAudioLanguage: 'browser' // download page: 'browser' | 'none' (the stream's default) | a language code
 };
 
 // Load settings on startup
@@ -2176,6 +2178,15 @@ if (browser.commands) {
     if (command === 'audio-preset') {
       const [active] = await browser.tabs.query({ active: true, currentWindow: true });
       return void cycleAudioPreset(active).catch(() => {});
+    }
+    if (command === 'download-latest') {
+      const [t] = await browser.tabs.query({ active: true, currentWindow: true });
+      if (!t) return;
+      await Promise.all([storageReady, settingsReady]);
+      const list = detectedStreams.get(t.id) || [];
+      const latest = list[list.length - 1];
+      if (!latest) return void notify('No stream detected on this page.');
+      return void runAction('download', await buildContext(t.id, latest.url, latest.url));
     }
     if (command !== 'send-to-player') return;
     const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
