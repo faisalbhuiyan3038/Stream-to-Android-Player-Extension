@@ -1,4 +1,4 @@
-// Tests for native-host/host.py (protocol v2). No browser needed.
+// Tests for native-host/host.py (protocol v3). No browser needed.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn, spawnSync } = require('child_process');
@@ -42,7 +42,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 test('ping reports version and tools', async () => {
   const [reply] = await talk([{ action: 'ping' }]);
   assert.equal(reply.status, 'ok');
-  assert.equal(reply.version, 2);
+  assert.equal(reply.version, 3);
+  assert.equal(reply.ffmpegJobs, true);
   assert.equal(typeof reply.ytdlp, 'boolean');
   assert.equal(typeof reply.ffmpeg, 'boolean');
 });
@@ -123,4 +124,132 @@ except RuntimeError as e:
   assert.ok(ffmpeg[1].includes('-headers') && ffmpeg[1][ffmpeg[1].indexOf('-headers') + 1].includes('Referer: https://r/'));
   assert.equal(none[0], 'none');
   assert.match(none[1], /yt-dlp nor ffmpeg/);
+});
+
+// ── Engine C (protocol v3): ffmpeg jobs over a long-lived port ───────────────
+
+// A directory with a fake `ffmpeg` (tests/fixtures/fake-ffmpeg.py) to put first on PATH
+function fakeFfmpegDir() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sap-fake-ffmpeg-'));
+  const script = path.resolve(__dirname, 'fixtures', 'fake-ffmpeg.py');
+  if (process.platform === 'win32') {
+    fs.writeFileSync(path.join(dir, 'ffmpeg.bat'), `@"${PY}" "${script}" %*\r\n`);
+  } else {
+    fs.writeFileSync(path.join(dir, 'ffmpeg'), `#!/bin/sh\nexec ${PY} "${script}" "$@"\n`, { mode: 0o755 });
+  }
+  return dir;
+}
+
+// Keeps the host's stdin open (a port) until `until(events)` is true, then closes it
+function session(messages, { env = {}, until, timeout = 20000, during = null } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(PY, [HOST], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env } });
+    const events = [];
+    let buf = Buffer.alloc(0);
+    let ended = false;
+    const send = (m) => {
+      const body = Buffer.from(JSON.stringify(m), 'utf8');
+      const head = Buffer.alloc(4);
+      head.writeUInt32LE(body.length);
+      child.stdin.write(Buffer.concat([head, body]));
+    };
+    const timer = setTimeout(() => { child.kill(); reject(new Error(`timeout; events: ${JSON.stringify(events)}`)); }, timeout);
+    child.stdout.on('data', (d) => {
+      buf = Buffer.concat([buf, d]);
+      while (buf.length >= 4 && buf.length >= 4 + buf.readUInt32LE(0)) {
+        const len = buf.readUInt32LE(0);
+        events.push(JSON.parse(buf.slice(4, 4 + len).toString('utf8')));
+        buf = buf.slice(4 + len);
+        if (ended) continue;
+        if (during) during(events, send);
+        if (until(events)) { ended = true; child.stdin.end(); }
+      }
+    });
+    child.on('error', reject);
+    child.on('close', () => { clearTimeout(timer); resolve(events); });
+    for (const m of messages) send(m);
+  });
+}
+
+const pathEnv = dir => ({ PATH: `${dir}${path.delimiter}${process.env.PATH}`, Path: `${dir}${path.delimiter}${process.env.PATH}` });
+const isDone = id => events => events.some(e => e.event === 'done' && e.id === id);
+
+test('Engine C: an ffmpeg job runs with progress; options a stock ffmpeg lacks are left out; inline manifests become files', async () => {
+  const bin = fakeFfmpegDir();
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sap-ffout-'));
+  fs.writeFileSync(path.join(out, 'Show.mp4'), 'taken'); // the name is taken: "Show (1).mp4"
+  const token = 'mvd-inline://job:0:1:abc';
+  const events = await session([{ action: 'ping', probe: true, requestId: 1 }, {
+    action: 'ffmpeg', id: 'j1', requestId: 2, dir: out, filename: 'Show.mp4',
+    args: ['-hide_banner', '-skip_png_bytes', '1', '-allowed_extensions', 'ALL', '-reconnect_on_network_error', '1', '-headers', 'Referer: https://r/', '-i', token, '-c', 'copy'],
+    inlineInputs: [{ token, format: 'hls', content: '#EXTM3U\n#EXTINF:4,\nhttps://cdn/s0.ts\n' }]
+  }], { env: pathEnv(bin), until: isDone('j1') });
+  const ping = events.find(e => e.requestId === 1);
+  assert.equal(ping.ffmpeg, true);
+  assert.equal(ping.ffmpegPatched, false);
+  const started = events.find(e => e.requestId === 2);
+  assert.equal(started.status, 'started', JSON.stringify(started));
+  assert.equal(path.basename(started.path), 'Show (1).mp4');
+  assert.deepEqual(started.dropped, ['reconnect_on_network_error', 'skip_png_bytes']);
+  const progress = events.filter(e => e.event === 'progress');
+  assert.ok(progress.length >= 2, JSON.stringify(events));
+  assert.ok(progress[progress.length - 1].outTimeMs >= 1000 && progress[progress.length - 1].size > 0);
+  const done = events.find(e => e.event === 'done');
+  assert.equal(done.error, null);
+  assert.equal(done.path, started.path);
+  assert.ok(done.size > 0);
+  // the playlist reached ffmpeg as a file; the known options and headers kept
+  assert.match(fs.readFileSync(started.path, 'utf8'), /https:\/\/cdn\/s0\.ts/);
+  const args = JSON.parse(fs.readFileSync(started.path + '.args.json', 'utf8'));
+  assert.ok(!args.includes(token) && !args.includes('-skip_png_bytes'));
+  assert.ok(args.includes('-allowed_extensions') && args.includes('-headers') && args.includes('-progress'));
+  assert.equal(args[args.length - 1], started.path);
+});
+
+test('Engine C: a job needing the patched ffmpeg (custom key) is refused; a failing ffmpeg reports its log', async () => {
+  const bin = fakeFfmpegDir();
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sap-ffout-'));
+  const [refused] = await session([{ action: 'ffmpeg', id: 'k', dir: out, filename: 'a.mp4', args: ['-custom_decryption_key', '00ff', '-i', 'https://h/p.m3u8'] }],
+    { env: pathEnv(bin), until: ev => ev.length >= 1 });
+  assert.equal(refused.status, 'error');
+  assert.match(refused.error, /vid-downloader's own ffmpeg build \(custom_decryption_key\)/);
+  const events = await session([{ action: 'ffmpeg', id: 'f', dir: out, filename: 'b.mp4', args: ['-i', 'https://h/p.m3u8'] }],
+    { env: { ...pathEnv(bin), FAKE_FFMPEG_FAIL: '1' }, until: isDone('f') });
+  const done = events.find(e => e.event === 'done');
+  assert.match(done.error, /404/);
+});
+
+test('Engine C: Stop finishes a live recording (file kept); Cancel removes the file; closing the port cancels', async () => {
+  const bin = fakeFfmpegDir();
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sap-ffout-'));
+  const env = { ...pathEnv(bin), FAKE_FFMPEG_STEPS: '200' }; // 20 s unless stopped
+  let sent = false;
+  const stopEvents = await session([{ action: 'ffmpeg', id: 'live', live: true, dir: out, filename: 'Live.mkv', args: ['-i', 'https://h/live.m3u8'] }], {
+    env, until: isDone('live'),
+    during: (ev, send) => { if (!sent && ev.some(e => e.event === 'progress')) { sent = true; send({ action: 'ffmpegStop', id: 'live' }); } }
+  });
+  const stopped = stopEvents.find(e => e.event === 'done');
+  assert.equal(stopped.error, null);
+  assert.ok(fs.existsSync(stopped.path) && stopped.size > 0);
+
+  sent = false;
+  const cancelEvents = await session([{ action: 'ffmpeg', id: 'c', dir: out, filename: 'Cancel.mp4', args: ['-i', 'https://h/v.m3u8'] }], {
+    env, until: isDone('c'),
+    during: (ev, send) => { if (!sent && ev.some(e => e.event === 'progress')) { sent = true; send({ action: 'ffmpegCancel', id: 'c' }); } }
+  });
+  assert.equal(cancelEvents.find(e => e.event === 'done').cancelled, true);
+  assert.ok(!fs.existsSync(path.join(out, 'Cancel.mp4')));
+
+  // the page closes the port while a download runs: it is cancelled, nothing left behind
+  const closed = await session([{ action: 'ffmpeg', id: 'z', dir: out, filename: 'Closed.mp4', args: ['-i', 'https://h/v.m3u8'] }],
+    { env, until: ev => ev.some(e => e.event === 'progress') });
+  assert.ok(closed.some(e => e.status === 'started'));
+  await sleep(500);
+  assert.ok(!fs.existsSync(path.join(out, 'Closed.mp4')));
+});
+
+test('Engine C: disk space of the download folder', async () => {
+  const [r] = await talk([{ action: 'diskSpace', dir: path.join(os.tmpdir(), 'no-such-dir-yet', 'x') }]);
+  assert.equal(r.status, 'ok');
+  assert.ok(r.free > 0 && r.total >= r.free);
 });

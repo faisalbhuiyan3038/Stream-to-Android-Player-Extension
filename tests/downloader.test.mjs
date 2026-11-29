@@ -62,6 +62,11 @@ test('safeFileName: strips characters file systems reject', () => {
   assert.equal(safeFileName('Show: Part 1/2 "Final"?', 'mp4'), 'Show Part 1 2 Final.mp4');
   assert.equal(safeFileName('', 'webm'), 'video.webm');
   assert.equal(safeFileName('进击的巨人 E05', 'mp4'), '进击的巨人 E05.mp4');
+  // vid-downloader's rules (bg:375 Pe)
+  assert.equal(safeFileName('CON', 'mp4'), '_CON.mp4');
+  assert.equal(safeFileName('...hidden​ name', 'mp4'), 'hidden name.mp4');
+  const long = safeFileName('字'.repeat(200), 'mp4'); // 3 bytes each
+  assert.ok(new TextEncoder().encode(long).length <= 248 && long.endsWith('.mp4'));
 });
 
 test('describeManifest: unique qualities (best first), audio languages, DRM and live flags', () => {

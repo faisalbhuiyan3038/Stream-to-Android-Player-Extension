@@ -214,13 +214,41 @@
 
       <div class="setting-row column">
         <div class="setting-label">
+          <span class="setting-title">Downloads at once</span>
+          <span class="setting-desc">More download pages wait after Download until one finishes ("Start now" skips the wait). A player's Save and live recordings never wait</span>
+        </div>
+        <select id="max-downloads" class="select-dropdown">
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+          <option value="6">6</option>
+          <option value="0">No limit</option>
+        </select>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-label">
+          <span class="setting-title">Smart naming</span>
+          <span class="setting-desc">Name videos by your own rules per site (page parts, date, find and replace; from vid-downloader). Pages no rule matches keep the usual cleaned title</span>
+        </div>
+        <label class="toggle">
+          <input type="checkbox" id="toggle-smart-naming">
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+      <button type="button" id="edit-naming-rules" class="save-btn">Edit naming rules…</button>
+
+      <div class="setting-row column">
+        <div class="setting-label">
           <span class="setting-title">Download engine</span>
-          <span class="setting-desc">Automatic: this extension's fast engine, and ffmpeg (from vid-downloader) when the fast one cannot do a stream. ffmpeg also records live streams and saves audio only</span>
+          <span class="setting-desc">Automatic: this extension's fast engine, and ffmpeg (from vid-downloader) when the fast one cannot do a stream. ffmpeg also records live streams and saves audio only. Desktop ffmpeg (shown when the native host and ffmpeg are installed) runs your computer's own ffmpeg</span>
         </div>
         <select id="download-engine" class="select-dropdown">
           <option value="auto">Automatic</option>
           <option value="a">Fast (parallel pieces, MP4)</option>
           <option value="b">ffmpeg</option>
+          <option value="c">Desktop ffmpeg (native host)</option>
         </select>
       </div>
 

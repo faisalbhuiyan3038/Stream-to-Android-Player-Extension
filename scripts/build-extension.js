@@ -11,6 +11,7 @@ const EXTENSION_FILES = [
   'shared.js',
   'detect.js',
   'sites.js',
+  'smart-naming.js',
   'popup.html',
   'popup.css',
   'popup.js',
@@ -36,6 +37,7 @@ const EXTENSION_FILES = [
   'audio-ui.css',
   'icons',
   'sites',
+  'smart-naming',
   'vendor',
   'LICENSE.md'
 ];

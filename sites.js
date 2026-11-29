@@ -853,10 +853,19 @@
     if (Array.isArray(request)) request = request[0];
     if (!request || request.error) throw new Error((request && request.message) || 'Nothing to download');
     const downloadId = `dl-${mediaId}`;
-    request = { ...request, downloadId, filename: m.filename || request.filename };
+    const coapp = m.engine === 'c'; // Engine C: the desktop's ffmpeg through the native host
+    request = { ...request, downloadId, filename: m.filename || request.filename, ...(coapp ? { engine: 'coapp', useCoAppDirectDownload: false, allowOverwrite: false } : {}) };
     const plan = C.outputPlan(request, { get: k => root.MvdGlue.setting(k) });
     request = { ...request, ...plan, downloadId };
-    const job = await C.wasmJob(request, null);
+    let job;
+    if (coapp) {
+      // vid-downloader's CoApp job: ffmpeg arguments before the output, manifests passed inline
+      const c = await C.coappJob({ ...request, useCoAppDirectDownload: false });
+      if (!c || !Array.isArray(c.argsBeforeOutput)) throw new Error('Desktop ffmpeg cannot download this stream');
+      job = { argsBeforeOutput: c.argsBeforeOutput, inlineInputs: c.inlineInputs || [] };
+    } else {
+      job = await C.wasmJob(request, null);
+    }
     return { job, container: plan.container, filename: plan.filename, isLive: !!item.isLive, duration: item.duration || null, type };
   }
 

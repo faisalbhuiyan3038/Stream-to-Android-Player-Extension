@@ -3163,6 +3163,21 @@ function Ld(e, t, n) {
     l.push("-i", t === "wasm" ? `jsfetch:${w.url}` : w.url);
   }), d.forEach((w) => l.push("-map", w)), l.push(...m), l.push(...aw({ ...e, sourceAudioBitrate: c }, e.outputStrategy, p)), { args: l, inlineInputs: u };
 }
+async function cw(e) {
+  var r, o, i, s, a, c, l, u;
+  if (e.useCoAppDirectDownload) {
+    let d = ((r = e.subsTracks) == null ? void 0 : r[0]) || ((o = e.audioTracks) == null ? void 0 : o[0]) || e.videoTrack || null;
+    return { command: "direct-download", downloadId: e.downloadId, url: $e(d, e.videoData) || ((i = e.videoData) == null ? void 0 : i.url) || null, headers: e.headers || (d == null ? void 0 : d.headers) || ((s = e.videoData) == null ? void 0 : s.headers) || null, saveDir: e.savePath, filename: e.filename, container: e.outputStrategy.container, allowOverwrite: e.allowOverwrite || false };
+  }
+  let t = Ad(e);
+  for (let d of t) {
+    if (e.type !== "hls") continue;
+    let p = await Ys(d, e), m = (c = (a = d.track) == null ? void 0 : a.dnrScopePaths) != null && c.length ? d.track.dnrScopePaths : p.dnrScopePaths;
+    d.headers = or(d.headers || e.headers, e.type, m, (l = e.videoData) == null ? void 0 : l.metadata, (u = e.videoData) == null ? void 0 : u.pageUrl);
+  }
+  let n = Ld(e, "coapp", t);
+  return { command: "download-v2", downloadId: e.downloadId, argsBeforeOutput: n.args, inlineInputs: n.inlineInputs, saveDir: e.savePath, filename: e.filename, container: e.outputStrategy.container, allowOverwrite: e.allowOverwrite || false };
+}
 async function mw(e, t) {
   var c, l, u;
   let n = Ad(e), r = await Dd(e, n, t), o = Ld(e, "wasm", n), i = Js("download", e.downloadId || e.mediaId || "job", e.outputStrategy.container), s = [...o.args, "-y", i], a = or(((c = n[0]) == null ? void 0 : c.headers) || e.headers, e.type, r, (l = e.videoData) == null ? void 0 : l.metadata, (u = e.videoData) == null ? void 0 : u.pageUrl);
@@ -3303,5 +3318,5 @@ function sa(e) {
 function ca(e) {
   e && Fr.delete(e);
 }
-root.MvdCore = { parseHls: Fs, parseDash: td, fastplaySeed: Sl, abyssDatas: yd, abyssDecode: wd, abyssMedia: bd, abyssItem: vd, isTokividFrame: Yd, tokividPlaylist: Qd, isLoadvidResolve: If, isCodedamnApi: xs, isBoomstreamKey: Pu, isAv01Access: Ou, av01AccessId: Rs, isReelyKey: Tu, fetchHexKey: kn, muchohentaiKey: Cu, reelyKey: Au, av01AppendQuery: $u, tabScopedKey: To, cachedData: Dt, cachedValue: En, codedamnKey: Uu, boomstreamKey: Nu, resolveKey: Lt, rememberBody: Rf, takeBody: sa, forgetBody: aa, forgetBodyB: ca, codedamnRequest: Cs, mp4Proxy: Ob, boomstreamCacheKey: iy, fetchLikePage: P, isAbyssFrame: gd, keepsManifestText: Ps, downloadRequest: zf, outputPlan: cd, wasmJob: mw, engineFor: Ge, containerFor: eo, codecFamily: yt };
+root.MvdCore = { parseHls: Fs, parseDash: td, fastplaySeed: Sl, abyssDatas: yd, abyssDecode: wd, abyssMedia: bd, abyssItem: vd, isTokividFrame: Yd, tokividPlaylist: Qd, isLoadvidResolve: If, isCodedamnApi: xs, isBoomstreamKey: Pu, isAv01Access: Ou, av01AccessId: Rs, isReelyKey: Tu, fetchHexKey: kn, muchohentaiKey: Cu, reelyKey: Au, av01AppendQuery: $u, tabScopedKey: To, cachedData: Dt, cachedValue: En, codedamnKey: Uu, boomstreamKey: Nu, resolveKey: Lt, rememberBody: Rf, takeBody: sa, forgetBody: aa, forgetBodyB: ca, codedamnRequest: Cs, mp4Proxy: Ob, boomstreamCacheKey: iy, fetchLikePage: P, isAbyssFrame: gd, keepsManifestText: Ps, downloadRequest: zf, outputPlan: cd, wasmJob: mw, engineFor: Ge, containerFor: eo, codecFamily: yt, coappJob: cw };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -10,8 +10,8 @@
 const api = () => globalThis.browser || globalThis.chrome;
 const OPFS_DIR = 'wasm-downloads';
 
-export async function prepareJob({ url, inline, title, choice, tabId }) {
-  const r = await api().runtime.sendMessage({ type: 'engineBJob', url, inline, title, choice, tabId });
+export async function prepareJob({ url, inline, title, choice, tabId, engine }) {
+  const r = await api().runtime.sendMessage({ type: 'engineBJob', url, inline, title, choice, tabId, engine });
   if (!r || !r.success) throw new Error((r && r.error) || 'Engine B could not prepare the download');
   return r;
 }

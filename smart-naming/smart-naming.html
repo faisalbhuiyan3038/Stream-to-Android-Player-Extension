@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html class="smart-naming" data-motion="pending" data-motion-preference="pending">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Smart Naming Rules - Stream to Android Player</title>
+	<link rel="stylesheet" href="smart-naming.css">
+</head>
+<body>
+	<div class="app-container">
+		<aside class="sidebar">
+			<div class="sidebar-header">
+				<div>
+					<div class="sidebar-title">
+						<h1>Smart Naming</h1>
+						<button type="button" id="naming-help-btn" class="tooltip-icon cursor-pointer"
+							aria-label="Open Smart Naming guide" aria-haspopup="dialog" aria-controls="naming-guide"
+							data-tooltip="Smart Naming guide" data-tooltip-position="below">?</button>
+					</div>
+					<p class="help-text">Name downloads automatically.</p>
+				</div>
+				<button id="add-rule-btn" class="btn btn-small btn-blue">
+					<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+						<line x1="12" y1="5" x2="12" y2="19"></line>
+						<line x1="5" y1="12" x2="19" y2="12"></line>
+					</svg>
+					New Rule
+				</button>
+			</div>
+			<div class="search-box">
+				<input type="text" id="rule-search" placeholder="Search rules..." class="input-field">
+			</div>
+			<div id="rules-list" class="rules-list">
+				
+			</div>
+		</aside>
+		
+		<main class="editor-panel">
+			<div id="editor-form" class="editor-form">
+				<div class="form-header">
+					<h2 id="editor-title">Edit Rule</h2>
+					<div class="actions">
+						<button id="reset-default-btn" class="btn btn-small btn-orange hidden">Reset</button>
+						<button id="delete-rule-btn" class="btn btn-small btn-red">Delete</button>
+						<button id="save-rule-btn" class="btn btn-small btn-blue">Save Changes</button>
+					</div>
+				</div>
+
+				<div class="form-group" id="url-group">
+					<div class="field-heading">
+						<h3 id="rule-url-label">Match Page Addresses</h3>
+						<button type="button" class="tooltip-icon cursor-pointer" data-tooltip-clickable="true"
+							aria-label="This rule applies when the page URL contains the text you enter, such as a domain name or path. Separate multiple matches with commas."
+							data-tooltip="This rule applies when the page URL contains the text you enter, such as a domain name or path. Separate multiple matches with commas.">?</button>
+					</div>
+					<input type="text" id="rule-url" aria-labelledby="rule-url-label" class="input-field" placeholder="e.g. example.com/lessons/">
+				</div>
+
+				<div class="form-group">
+					<div class="template-row">
+						<div class="form-group template-container">
+							<div class="field-heading">
+								<h3 id="rule-template-label">Filename Template</h3>
+								<button type="button" class="tooltip-icon cursor-pointer" data-tooltip-clickable="true"
+									aria-label="The pattern used to name downloads. For example, {pageTitle} uses the title of the page."
+									data-tooltip="The pattern used to name downloads. For example, {pageTitle} uses the title of the page.">?</button>
+							</div>
+							<input type="text" id="rule-template" aria-labelledby="rule-template-label" class="input-field" placeholder="e.g. {pageTitle}">
+						</div>
+						<div class="form-group maxLength-container">
+							<h3 title="Strictly limit filename length (1-240)">Max Length</h3>
+							<input type="number" id="rule-maxLength" class="input-field" value="240" min="1" max="240">
+						</div>
+					</div>
+					<div id="template-chips" class="template-chip-groups">
+						<div class="template-chip-group" role="group" aria-labelledby="default-chip-label">
+							<span id="default-chip-label">Default:</span>
+							<div class="template-chips">
+								<button type="button" class="chip" data-value="{pageTitle}" data-tooltip="The document title of the page" data-tooltip-position="below">pageTitle</button>
+								<button type="button" class="chip" data-value="{pageUrl}" data-tooltip="Full URL of the page" data-tooltip-position="below">pageUrl</button>
+								<button type="button" class="chip" data-value="{pageSlug}" data-tooltip="Last path segment of the page URL" data-tooltip-position="below">pageSlug</button>
+								<button type="button" class="chip" data-value="{hostname}" data-tooltip="Domain name of the page (without protocol)" data-tooltip-position="below">hostname</button>
+								<button type="button" class="chip" data-value="{filename}" data-tooltip="Filename from the Content-Disposition response header, if provided by the server" data-tooltip-position="below">filename</button>
+								<button type="button" class="chip" data-value="{mediaSlug}" data-tooltip="Last path segment of the media file URL" data-tooltip-position="below">mediaSlug</button>
+								<button type="button" class="chip" data-value="{timeNow}" data-tooltip="Current time in HH-MM format (24-hour)" data-tooltip-position="below">timeNow</button>
+								<button type="button" class="chip" data-value="{dateToday}" data-tooltip="Current date in YYYY-MM-DD format" data-tooltip-position="below">dateToday</button>
+							</div>
+						</div>
+						<div class="template-chip-group hidden" role="group" aria-labelledby="custom-chip-label">
+							<span id="custom-chip-label">Custom:</span>
+							<div id="custom-template-chips" class="template-chips"></div>
+						</div>
+					</div>
+				</div>
+
+				<div class="form-group" id="custom-variables-group">
+					<div class="strategy-builder editor-card">
+						<div class="section-header-sn">
+							<h2>Custom Variables</h2>
+							<p class="help-text">Add details like an episode number, then use their chips in the template.</p>
+						</div>
+						<div id="strategy-list" class="strategy-list hidden">
+							
+						</div>
+						<button id="add-strategy-btn" class="add-row-btn btn btn-small">
+							+ Add New Variable
+						</button>
+					</div>
+				</div>
+
+				<div class="form-group transformations-group">
+					<div class="transformations-card editor-card">
+						<div class="section-header-sn">
+							<h2>Filename Cleanup</h2>
+							<p class="help-text">Replace text or change capitalization in the finished name.</p>
+						</div>
+
+						<div class="transformations-layout">
+							<div class="case-column">
+								<h3 id="rule-case-label">Letter Case</h3>
+								<div id="rule-caseMode" class="combobox-wrapper" data-label-id="rule-case-label"></div>
+							</div>
+							
+							<div class="divider"></div>
+
+							<div class="substitutions-column">
+								<h3>Find and Replace</h3>
+								<div id="substitution-list" class="substitution-list hidden">
+									
+								</div>
+								<button type="button" id="add-substitution-btn" class="add-row-btn btn btn-small">
+									+ Add Replacement
+								</button>
+							</div>
+						</div>
+					</div>
+				</div>
+
+				<div class="form-group scraper-delay">
+					<div class="field-heading">
+						<h3 id="rule-delay-label">Page Read Delay (ms)</h3>
+						<button type="button" class="tooltip-icon cursor-pointer" data-tooltip-clickable="true"
+							aria-label="If page text appears late, try 500 ms (half a second) before the extension reads it."
+							data-tooltip="If page text appears late, try 500 ms (half a second) before the extension reads it.">?</button>
+					</div>
+					<input type="number" id="rule-delay" aria-labelledby="rule-delay-label" class="input-field" placeholder="0" min="0" step="100">
+				</div>
+
+			</div>
+		</main>
+	</div>
+	<dialog id="naming-guide" class="naming-guide" aria-labelledby="naming-guide-title">
+		<header>
+			<h2 id="naming-guide-title">Smart Naming guide</h2>
+			<form method="dialog"><button class="btn btn-small btn-secondary" autofocus>Close</button></form>
+		</header>
+		<div class="naming-guide-content">
+			<p>Smart Naming builds filenames automatically when the extension detects new media. Use it to add context, such as a page title or the date, or to give downloads from one site a consistent name.</p>
+			<section>
+				<h3>Try it with the Default Rule</h3>
+				<ol>
+					<li>Enable <strong>Smart naming</strong> in the extension popup (<strong>Download</strong> tab).</li>
+					<li>Replace the <strong>Filename Template</strong> with <code>Cooking -</code> followed by a space. Click the <strong>pageTitle</strong> chip to finish the template <code>Cooking - {pageTitle}</code>.</li>
+					<li>Click <strong>Save Changes</strong> and open a video page. If its title is <strong>Sourdough Basics</strong>, the filename starts with <strong>Cooking - Sourdough Basics</strong>.</li>
+				</ol>
+			</section>
+			<section>
+				<h3>Use a different name for one site</h3>
+				<p>Click <strong>New Rule</strong>, enter <code>cookbook.example/lessons/</code> in <strong>Match Page Addresses</strong>, then enter a template such as <code>Lesson - {pageTitle}</code> and save. The Default Rule is used on pages that match no enabled site rule. While the Default Rule stays <code>{pageTitle}</code> with no changes, those pages keep the extension’s own cleaned title (site name and “Watch … Online” removed).</p>
+			</section>
+			<details>
+				<summary>Match specific pages</summary>
+				<p>The extension looks for the text you enter anywhere in the page address. Match capitalization and separate multiple patterns with commas. For international domain names, use the <code>xn--</code> form.</p>
+				<p>The longest matching pattern wins. Ties go to the first rule in the list. Use the switch beside a site rule to enable or disable it immediately.</p>
+			</details>
+			<details>
+				<summary>Add information with Custom Variables</summary>
+				<p>To use an episode number from a page address ending in <code>?episode=07</code>, click <strong>Add New Variable</strong> and set <strong>Alias</strong> to <code>episode</code>. Choose <strong>URL Query Parameter</strong>, keep <strong>Page URL</strong>, and enter <code>episode</code> as the parameter name. Click the <strong>episode</strong> chip below the template to insert <code>{episode}</code>. A template of <code>Episode {episode}</code> gives you <strong>Episode 07</strong>.</p>
+				<dl>
+					<dt>Element Text</dt><dd>Read text from the first matching page element. For a heading, try <code>main h1</code>.</dd>
+					<dt>Element Attribute</dt><dd>Read a specific attribute. For the page’s shared title, try <code>meta[property="og:title"]</code> with the attribute <code>content</code>.</dd>
+					<dt>URL Query Parameter</dt><dd>Read a parameter from the page or media URL. Enter the parameter name without <code>?</code> or <code>=</code>.</dd>
+					<dt>Static Value</dt><dd>Use fixed text such as <code>Untitled lesson</code> or a default variable such as <code>{pageTitle}</code>.</dd>
+				</dl>
+				<p>Use English letters, digits, and underscores in aliases. Start with a letter or underscore, avoid the reserved alias <code>__proto__</code>, and match capitalization in the template. Repeat an alias to try sources from top to bottom. If every source is empty, the extension leaves that part of the name blank.</p>
+				<p>Site rules can use aliases from the Default Rule, even if their chips are listed only in the rule where they were added. An alias in the site rule replaces its sources from the Default Rule. A built-in value takes priority when available.</p>
+				<p>For text that appears after the page loads, try a <strong>Page Read Delay</strong> of <code>500</code> ms (half a second).</p>
+				<p class="naming-guide-links"><a href="https://developer.chrome.com/docs/devtools/inspect-mode/" target="_blank" rel="noopener">Find elements in Chrome</a> <a href="https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Selectors/Selectors_and_combinators" target="_blank" rel="noopener">Learn CSS selectors</a></p>
+			</details>
+			<details>
+				<summary>Clean up the finished name</summary>
+				<p>Under <strong>Filename Cleanup</strong>, click <strong>Add Replacement</strong> to replace or remove text. To remove <code> | Cookbook</code>, enter it in <strong>Find</strong> and leave the replacement blank. The extension applies up to three replacements from top to bottom, then applies any case change.</p>
+				<p>For advanced matching, turn on <strong>Regex</strong>. Find <code>(Lesson) (\d+)</code> and replace it with <code>$2 - $1</code> to turn <strong>Lesson 07</strong> into <strong>07 - Lesson</strong>. <a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/replace" target="_blank" rel="noopener">See replacement syntax</a>.</p>
+				<p><strong>Max Length</strong> limits the name before the file extension.</p>
+			</details>
+		</div>
+	</dialog>
+	<script type="module" src="smart-naming-page.js"></script>
+</body>
+</html>

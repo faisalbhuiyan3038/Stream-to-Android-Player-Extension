@@ -33,6 +33,7 @@ function loadBackground({ storage, incognito = false } = {}) {
   vm.runInContext(fs.readFileSync(path.join(root, 'detect.js'), 'utf8'), context, { filename: 'detect.js' });
   vm.runInContext(fs.readFileSync(path.join(root, 'vendor', 'mvd-core.js'), 'utf8'), context, { filename: 'vendor/mvd-core.js' });
   vm.runInContext(fs.readFileSync(path.join(root, 'sites.js'), 'utf8'), context, { filename: 'sites.js' });
+  vm.runInContext(fs.readFileSync(path.join(root, 'smart-naming.js'), 'utf8'), context, { filename: 'smart-naming.js' });
   vm.runInContext(fs.readFileSync(path.join(root, 'background.js'), 'utf8'), context, { filename: 'background.js' });
   return context;
 }
@@ -259,6 +260,7 @@ test('migration: users who had the ⬇️ (native yt-dlp) on keep the native dow
       vm.runInContext(fs.readFileSync(path.join(root, 'detect.js'), 'utf8'), c);
       vm.runInContext(fs.readFileSync(path.join(root, 'vendor', 'mvd-core.js'), 'utf8'), c);
       vm.runInContext(fs.readFileSync(path.join(root, 'sites.js'), 'utf8'), c);
+      vm.runInContext(fs.readFileSync(path.join(root, 'smart-naming.js'), 'utf8'), c);
       vm.runInContext(fs.readFileSync(path.join(root, 'background.js'), 'utf8'), c);
       c.__saved = saved;
       return c;
@@ -660,4 +662,63 @@ test('inline manifests: relative addresses made absolute, a custom key put in as
   assert.match(bg.absolutizeManifest('<?xml version="1.0"?><MPD type="static"><Period/></MPD>', 'https://cdn/x/m.mpd', 'mpd'), /<MPD type="static"><BaseURL>https:\/\/cdn\/x\/<\/BaseURL>/);
   const keyed = bg.keyIntoPlaylist('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="https://k/1"\n#EXTINF:4,\ns.ts', '000102030405060708090a0b0c0d0e0f', '');
   assert.match(keyed, /URI="data:application\/octet-stream;base64,AAECAwQFBgcICQoLDA0ODw=="/);
+});
+
+test('SmartNaming (vid-downloader bg:4735): rules, variables, transforms', () => {
+  const SN = bg.SmartNaming;
+  const cfg = SN.normalizeConfig({ version: 8, rules: [
+    { urls: ['cook.example/'], template: '{course} - {lesson}', vars: { course: [{ type: 'static', value: 'Cooking' }], lesson: [{ type: 'selector', value: 'h1' }, { type: 'query', source: 'pageUrl', value: 'ep' }], junk: [{ type: 'nope' }] } },
+    { urls: ['cook.example/lessons/'], template: 'L {pageSlug} {mediaSlug}', transforms: { caseMode: 'uppercase', substitutions: [{ find: '.m3u8', replace: '' }] } },
+    { urls: ['off.example'], template: 'x', disabled: true }
+  ] });
+  assert.equal(cfg.rules[0].vars.junk, undefined); // unknown source types dropped
+  // the longest matching address wins
+  const lessons = SN.pickRule(cfg, 'https://cook.example/lessons/bread?ep=3');
+  assert.equal(lessons.template, 'L {pageSlug} {mediaSlug}');
+  assert.equal(SN.buildName({ values: {} }, { url: 'https://cdn/x/master.m3u8', pageUrl: 'https://cook.example/lessons/bread' }, lessons), 'L BREAD MASTER');
+  // selector first, then the query parameter when the selector found nothing
+  const r = SN.pickRule(cfg, 'https://cook.example/watch?ep=3');
+  assert.ok(r.matched);
+  const stream = { url: 'https://cdn/v.m3u8', pageUrl: 'https://cook.example/watch?ep=3', pageTitle: 'Watch' };
+  assert.equal(SN.buildName({ values: { lesson: ['Sourdough'] } }, stream, r), 'Cooking - Sourdough');
+  assert.equal(SN.buildName({ values: { lesson: [null] } }, stream, r), 'Cooking - 3');
+  assert.ok(SN.hasSelectors(r.vars));
+  // no rule and the default rule untouched: the extension's own title stays
+  assert.equal(SN.applies(cfg, 'https://other.example/'), false);
+  assert.equal(SN.applies(cfg, 'https://off.example/'), false); // disabled rule
+  const custom = SN.normalizeConfig({ defaultRule: { template: '{dateToday} {pageTitle}' } });
+  assert.equal(SN.applies(custom, 'https://other.example/'), true);
+  assert.match(SN.buildName({ values: {} }, { pageTitle: 'T', pageUrl: 'https://o/' }, SN.pickRule(custom, 'https://o/')), /^\d{4}-\d{2}-\d{2} T$/);
+  // transforms: plain text is escaped, regex and title case, at most 3 substitutions
+  assert.equal(SN.applyTransforms('a.b a.b', { substitutions: [{ find: '.', replace: '-' }] }), 'a-b a-b');
+  assert.equal(SN.applyTransforms('ep 01 of show', { caseMode: 'titlecase', substitutions: [{ find: '\\d+', replace: 'N', regex: true }] }), 'Ep N Of Show');
+  assert.equal(SN.normalizeTransforms({ substitutions: [1, 2, 3, 4].map(n => ({ find: String(n) })) }).substitutions.length, 3);
+  // maxLength in characters
+  assert.equal(SN.buildName({ values: {} }, { pageTitle: 'abcdefgh' }, { template: '{pageTitle}', maxLength: 3, vars: {}, transforms: {} }), 'abc');
+});
+
+test('SmartNaming: collectValues reads the page (selector, attribute, document.title)', () => {
+  const doc = { title: ' Page T ', querySelector: (sel) => sel === 'h1' ? { innerText: ' Head ' } : sel === 'meta' ? { getAttribute: () => 'Attr' } : null };
+  const ctx = vm.createContext({ document: doc });
+  vm.runInContext(fs.readFileSync(path.join(root, 'smart-naming.js'), 'utf8'), ctx);
+  const out = vm.runInContext('SmartNaming.collectValues', ctx)({ a: [{ type: 'selector', value: 'h1' }, { type: 'selector', value: 'missing' }], b: [{ type: 'selector', value: 'meta', mode: 'attr', attrName: 'content' }, { type: 'selector', value: 'document.title' }, { type: 'static', value: 's' }] });
+  assert.deepEqual(JSON.parse(JSON.stringify(out)), { values: { a: ['Head', null], b: ['Attr', 'Page T', null] } });
+});
+
+test('engineBJob: Engine B (wasm) and Engine C (vid-downloader CoApp builder) jobs from an inline playlist', async () => {
+  const media = '#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:4,\nhttps://cdn.example/v/s0.ts\n#EXTINF:4,\nhttps://cdn.example/v/s1.ts\n#EXT-X-ENDLIST\n';
+  run(`inlineManifests.set('tc', { url: 'https://cdn.example/v/index.m3u8', text: ${JSON.stringify(media)}, mime: 'application/vnd.apple.mpegurl', at: Date.now() })`);
+  const ask = engine => run(`SiteHandlers.engineBJob({ url: 'https://cdn.example/v/index.m3u8', inline: 'tc', title: 'Show', choice: { mode: 'download' }, headers: { referer: 'https://site.example/' }${engine ? `, engine: '${engine}'` : ''} })`);
+  const c = await ask('c');
+  assert.ok(Array.isArray(c.job.argsBeforeOutput), JSON.stringify(c));
+  const args = c.job.argsBeforeOutput;
+  assert.ok(args.includes('-progress') && args.includes('-i'), args.join(' '));
+  assert.ok(!args.some(a => /^jsfetch:/.test(a)), 'CoApp inputs are plain URLs or inline tokens');
+  const input = args[args.indexOf('-i') + 1];
+  const inline = c.job.inlineInputs.find(x => x.token === input);
+  assert.ok(inline ? /s0\.ts/.test(inline.content) : /^https:\/\/cdn\.example\//.test(input), `input ${input}`);
+  assert.ok(args.includes('-headers'), 'headers passed to native ffmpeg');
+  const b = await ask('');
+  assert.ok(b.job && !Array.isArray(b.job), 'Engine B still gets its wasm job');
+  assert.ok(JSON.stringify(b.job).includes('jsfetch:') || JSON.stringify(b.job).includes('inline'), 'wasm job reads through jsfetch / inline');
 });

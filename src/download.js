@@ -11,6 +11,8 @@ import { loadFolderPref, saveFolderPref, usableFolder } from './folder-pref.mjs'
 import { registerCacheScheme } from './cache-shaka.mjs';
 import { saveBlob, showDownload, canTrackDownloads } from './save-file.mjs';
 import { prepareJob, runJob, outputFile, removeOutput, sweepOutputs } from './engine-b.mjs';
+import { acquireSlot, queueState } from './download-queue.mjs';
+import { hostInfo, runHostJob, revealFile } from './engine-c.mjs';
 
 const $ = id => document.getElementById(id);
 const url = getVideoUrl(window.location);
@@ -344,6 +346,15 @@ async function main() {
   // the engine chosen last time; a player's Save always uses this page's own engine (its cache)
   $('engine').value = ['auto', 'a', 'b'].includes(settings.downloadEngine) ? settings.downloadEngine : 'auto';
   if (params.get('cache')) { $('engine').value = 'a'; $('engine').disabled = true; }
+  // Engine C (desktop ffmpeg through the native host): offered once the host answers
+  if (!params.get('cache') && isManifest(url) && !mobile) {
+    hostInfo().then((h) => {
+      state.hostInfo = h;
+      if (!h || [...$('engine').options].some(o => o.value === 'c')) return;
+      $('engine').add(new Option('Desktop ffmpeg (native host, saves straight into Downloads)', 'c'));
+      if (settings.downloadEngine === 'c' && !$('engine').disabled) { $('engine').value = 'c'; $('mode-field').hidden = false; }
+    });
+  }
   $('engine').onchange = () => { rememberEngine($('engine').value); $('mode-field').hidden = $('engine').value === 'a'; };
   $('mode-field').hidden = $('engine').value === 'a';
   $('mode').onchange = () => {
@@ -372,6 +383,7 @@ async function main() {
       $('progress').hidden = false;
       state.state = 'downloading';
       lockSubtitleChoices();
+      if (!(await waitForTurn(controller.signal))) return;
       try {
         if (engineChoice() === 'b' || $('mode').value !== 'download') {
           $('engine').disabled = true;
@@ -395,6 +407,8 @@ async function main() {
         }
         if (folder) folder.store.destroy();
         fail(e);
+      } finally {
+        endTurn();
       }
     };
     $('cancel').onclick = () => controller && controller.abort();
@@ -532,6 +546,15 @@ async function main() {
     state.state = 'downloading';
     $('engine').disabled = true;
     $('mode').disabled = true;
+    // a live recording never ends by itself: it does not wait for, or hold, a queue slot
+    if (!state.live && !(await waitForTurn(controller.signal))) return;
+    try {
+      await startChosen(store);
+    } finally {
+      endTurn();
+    }
+  };
+  const startChosen = async (store) => {
     // what the user picked, for Engine B (it parses the stream itself)
     const chosenVideo = info.videos.find(x => String(x.id) === quality.value);
     const chosenAudio = info.audios.find(x => String(x.id) === audioSel.value);
@@ -540,6 +563,16 @@ async function main() {
       language: chosenAudio && chosenAudio.language !== 'und' ? chosenAudio.language : '', audioLabel: chosenAudio ? chosenAudio.label : '',
       mode: $('mode').value
     };
+    if (engineChoice() === 'c') {
+      try {
+        player.destroy().catch(() => {});
+        return await runEngineC({ choice: choiceB, duration: info.duration, live: !!state.live });
+      } catch (e) {
+        fail(e.message === 'Cancelled' ? new Error('Cancelled.') : e);
+        if (e.message === 'Cancelled') state.state = 'cancelled';
+        return;
+      }
+    }
     if (state.live || engineChoice() === 'b' || $('mode').value !== 'download') {
       try {
         player.destroy().catch(() => {});
@@ -600,6 +633,51 @@ async function main() {
     }
   };
   $('cancel').onclick = () => controller && controller.abort();
+}
+
+// ─── Download queue (vid-downloader's maxConcurrentDownloads) ────────────────
+// At most `maxConcurrentDownloads` pages download at once (0 = no limit); the others wait here
+// after Start, with "Start now" to skip the wait. A player's Save (its cache) never waits.
+let releaseTurn = null;
+async function waitForTurn(signal) {
+  const limit = params.get('cache') ? 0 : (pageSettings.maxConcurrentDownloads ?? 3);
+  const skip = new AbortController();
+  let timer = null;
+  const show = async () => {
+    const q = await queueState().catch(() => ({ running: 0, waiting: 0 }));
+    if (state.state !== 'queued') return;
+    const ahead = Math.max(0, q.waiting - 1);
+    setStatus(`Waiting: ${q.running || limit} download${(q.running || limit) === 1 ? ' is' : 's are'} running (at most ${limit} at once)${ahead ? `, ${ahead} more waiting` : ''}. It starts by itself when one finishes.`);
+  };
+  try {
+    releaseTurn = await acquireSlot(limit, {
+      signal,
+      skip: skip.signal,
+      onWait: () => {
+        state.state = 'queued';
+        $('start-now').hidden = false;
+        $('start-now').onclick = () => skip.abort();
+        show();
+        timer = setInterval(show, 1500);
+      }
+    });
+  } catch {
+    fail(new Error('Cancelled.'));
+    state.state = 'cancelled';
+    return false;
+  } finally {
+    clearInterval(timer);
+    $('start-now').hidden = true;
+  }
+  if (state.state === 'queued') {
+    state.state = 'downloading';
+    setStatus('Starting…');
+  }
+  return true;
+}
+function endTurn() {
+  if (releaseTurn) releaseTurn();
+  releaseTurn = null;
 }
 
 // ─── Engine B (vid-downloader's ffmpeg) ───────────────────────────────────────
@@ -670,6 +748,53 @@ async function runEngineB({ choice = {}, duration = 0, live = false, reason = ''
   // honest result (vid-downloader bg:7923): stopped early or shorter than the stream
   const partialNote = res.isPartial && !state.engineB.live ? 'ffmpeg stopped before the end: the file is incomplete.' : '';
   await finish({ blob, size: blob.size, duration: 0, tracks: [], engine: 'b', partialNote }, fileName, mime, [], false);
+}
+
+// ─── Engine C (the desktop's ffmpeg through the native host) ───────────────────
+// vid-downloader's CoApp way: its "coapp" job builder (background), run by native ffmpeg, which
+// writes straight into the download folder. Chosen on purpose only (Automatic stays A → B).
+async function runEngineC({ choice = {}, duration = 0, live = false } = {}) {
+  state.engine = 'c';
+  setStatus('Preparing the desktop ffmpeg download…');
+  $('missing').hidden = true;
+  const nameField = $('name').value && $('name').value.trim() ? $('name').value.trim() : 'video.mp4';
+  const stem = nameField.replace(/\.[^.]+$/, '');
+  const prep = await prepareJob({ url, inline: params.get('inline') || '', title: stem, choice, engine: 'c' });
+  const container = prep.container || 'mp4';
+  const fileName = safeFileName(`${stem}${choice.mode === 'extract-audio' && pageSettings.addMediaTypeSuffix !== false ? '_audio' : ''}`, container);
+  const total = Number(prep.duration || duration) || 0;
+  const isLive = !!(live || prep.isLive);
+  state.engineC = { container, type: prep.type, live: isLive };
+  const run = runHostJob(prep.job, {
+    filename: fileName,
+    live: isLive,
+    onProgress: (p) => {
+      state.engineCProgress = p;
+      if (total && p.seconds) { $('progress').max = total; $('progress').value = Math.min(total, p.seconds); }
+      const parts = [p.seconds ? clock(p.seconds) + (total ? ` of ${clock(total)}` : '') : '', p.bytes ? mb(p.bytes) : '', p.speed && p.speed !== 'N/A' ? p.speed : ''].filter(Boolean);
+      setStatus(`${isLive ? 'Recording' : 'Desktop ffmpeg'} · ${parts.join(' · ')}`);
+    }
+  });
+  $('cancel').hidden = false;
+  $('cancel').onclick = () => { state.state = 'cancelled'; run.cancel(); };
+  if (isLive) {
+    $('stop').hidden = false;
+    $('stop').onclick = () => { $('stop').disabled = true; setStatus('Finishing the recording…'); run.stop(); };
+  }
+  const started = await run.started;
+  state.engineCStarted = started;
+  const res = await run.done;
+  $('stop').hidden = true;
+  state.engineCResult = res;
+  if (res.cancelled || state.state === 'cancelled') throw new Error('Cancelled');
+  if (res.error || !(res.size > 0)) throw new Error(`Desktop ffmpeg could not download this stream: ${String(res.error || 'no output').split(/\r?\n/).slice(-3).join(' · ')}`);
+  Object.assign(state, { state: 'done', size: res.size, duration: 0, tracks: [], name: res.path, savedPath: res.path });
+  $('cancel').hidden = true;
+  $('progress').value = $('progress').max;
+  const left = (started.dropped || []).length ? ` (this ffmpeg lacks ${started.dropped.join(', ')}; left out)` : '';
+  setStatus(`Saved ${res.path} (${mb(res.size)}).${left}`, 'done');
+  $('show-file').hidden = false;
+  $('show-file').onclick = () => revealFile(res.path, (state.hostInfo && state.hostInfo.os) || navigator.platform);
 }
 
 // Pieces that failed after every retry: Retry them, or save without that stretch (left out of

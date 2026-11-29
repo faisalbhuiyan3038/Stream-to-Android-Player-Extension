@@ -592,6 +592,37 @@ test('page titles are cleaned for the list, and updated when the title changes l
   await page.close();
 });
 
+test('smart naming (vid-downloader): a site rule names the stream from the page; off = the usual title', async () => {
+  await sw.evaluate(() => chrome.storage.local.set({ smartNamingRules: { version: 8, rules: [{
+    urls: ['/p/course/'], template: '{course} {lesson} ({pageSlug})',
+    vars: { course: [{ type: 'static', value: 'Cooking -' }], lesson: [{ type: 'selector', value: 'h1.missing' }, { type: 'selector', value: 'h1.lesson' }] },
+    transforms: { caseMode: 'none', substitutions: [{ find: 'lesson-', replace: 'L' }] }
+  }] } }));
+  await setSettings({ smartNaming: true });
+  let page = await openSite('/p/course/lesson-7?ep=7');
+  const named = await until(async () => (await readSubtitles(page))[0] === 'Cooking - Knife Skills (L7)', { timeout: 8000 });
+  assert.ok(named, `not smart-named: ${JSON.stringify(await readSubtitles(page))}`);
+  // switched off: the cleaned page title comes back
+  await setSettings({ smartNaming: false });
+  const back = await until(async () => (await readSubtitles(page))[0] === 'Lesson page', { timeout: 8000 });
+  assert.ok(back, `title not restored: ${JSON.stringify(await readSubtitles(page))}`);
+  await page.close();
+  // a page no rule matches keeps the usual title
+  await setSettings({ smartNaming: true });
+  page = await openSite('/p/titled');
+  await until(async () => (await readSubtitles(page)).length > 0);
+  await sleep(1000);
+  assert.deepEqual(await readSubtitles(page), ['Dark Matter S01E05']);
+  await page.close();
+  // the rules editor opens and lists the rule
+  const editor = await ctx.newPage();
+  await editor.goto(`chrome-extension://${extId}/smart-naming/smart-naming.html`);
+  assert.ok(await until(() => editor.evaluate(() => document.body.textContent.includes('/p/course/')), { timeout: 5000 }), 'editor did not list the rule');
+  await editor.close();
+  await setSettings({ smartNaming: false });
+  await sw.evaluate(() => chrome.storage.local.remove('smartNamingRules'));
+});
+
 test('whitelist/blacklist use whole-label matching', async () => {
   await setSettings({ blacklist: ['host'] }); // "localhost" must not match the label "host"
   let page = await openSite('/p/video');
@@ -781,6 +812,43 @@ const boxTypes = buf => {
   }
   return out;
 };
+
+test('download queue (vid-downloader maxConcurrentDownloads): limit 1 → the second page waits, starts by itself; Start now skips', async () => {
+  await setSettings({ maxConcurrentDownloads: 1 });
+  const open = async (t) => {
+    const page = await ctx.newPage();
+    await page.goto(`chrome-extension://${extId}/download.html?url=${encodeURIComponent(`${ORIGIN}/slow-hls/index.m3u8`)}&title=${t}`);
+    assert.ok(await until(() => page.evaluate(() => window._download && window._download.state === 'ready'), { timeout: 20000 }), `${t} not ready`);
+    if (await page.isVisible('#folder-field')) {
+      await until(() => page.evaluate(() => window._download.folderPrefLoaded));
+      await page.uncheck('#to-folder');
+    }
+    return page;
+  };
+  const [a, b, c] = [await open('Q1'), await open('Q2'), await open('Q3')];
+  const done = p => p.waitForEvent('download', { timeout: 90000 });
+  const aDone = done(a);
+  await a.click('#start');
+  await until(() => a.evaluate(() => window._download.state === 'downloading'));
+  const bDone = done(b);
+  await b.click('#start');
+  assert.ok(await until(() => b.evaluate(() => window._download.state === 'queued'), { timeout: 5000 }), 'second page did not wait');
+  assert.match(await b.textContent('#status'), /Waiting: 1 download is running \(at most 1 at once\)/);
+  assert.ok(await b.isVisible('#start-now'));
+  // a third one skips the queue
+  const cDone = done(c);
+  await c.click('#start');
+  assert.ok(await until(() => c.evaluate(() => window._download.state === 'queued'), { timeout: 5000 }));
+  await c.click('#start-now');
+  assert.ok(await until(() => c.evaluate(() => window._download.state === 'downloading'), { timeout: 5000 }), 'Start now did not start');
+  // B still waits while A runs, then starts by itself once A has its file
+  assert.equal(await b.evaluate(() => window._download.state), 'queued');
+  await aDone;
+  assert.ok(await until(() => b.evaluate(() => window._download.state !== 'queued'), { timeout: 10000 }), 'queued page never started');
+  await Promise.all([bDone, cDone]);
+  for (const p of [a, b, c]) await p.close();
+  await setSettings({ maxConcurrentDownloads: 3 });
+});
 
 // Opens download.html for `mediaUrl`, presses Download, returns { state, file (Buffer), name }
 async function downloadVia(mediaUrl, title = 'Test Clip', extra = '', before = null) {

@@ -104,6 +104,9 @@ function startServer() {
     if (url === '/p/titled') {
       return html('Watch Dark Matter Season 1 Episode 5 Online Free - Localhost', `<script>fetch('/hls/early.m3u8')</script>`);
     }
+    if (url === '/p/course/lesson-7') {
+      return html('Lesson page - Localhost', `<h1 class="lesson">Knife Skills</h1><script>fetch('/hls/early.m3u8')</script>`);
+    }
     if (url === '/p/missing') return html('Missing', `<script>fetch('/hls/missing.m3u8')</script>`);
     if (url === '/p/proxied') {
       return html('Proxied', `<script>fetch('/proxy.php?u=' + encodeURIComponent('${ORIGIN}/hls/early.m3u8'))</script>`);

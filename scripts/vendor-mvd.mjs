@@ -36,7 +36,9 @@ const EXPORTS = {
   Rf: 'rememberBody', sa: 'takeBody', aa: 'forgetBody', ca: 'forgetBodyB', Cs: 'codedamnRequest', Ob: 'mp4Proxy', iy: 'boomstreamCacheKey',
   P: 'fetchLikePage', gd: 'isAbyssFrame', Ps: 'keepsManifestText',
   // Engine B (ffmpeg wasm) jobs: the download request, its output plan and the worker job
-  zf: 'downloadRequest', cd: 'outputPlan', mw: 'wasmJob', Ge: 'engineFor', eo: 'containerFor', yt: 'codecFamily'
+  zf: 'downloadRequest', cd: 'outputPlan', mw: 'wasmJob', Ge: 'engineFor', eo: 'containerFor', yt: 'codecFamily',
+  // Engine C (the desktop's ffmpeg via the native host): vid-downloader's CoApp job builder
+  cw: 'coappJob'
 };
 // Tied to vid-downloader's own state: supplied by this extension (MvdGlue)
 // Q: its media store, A: its settings, V: its i18n messages, G/U: its media-operation bookkeeping

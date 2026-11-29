@@ -27,6 +27,7 @@
       "detect.js",
       "vendor/mvd-core.js",
       "sites.js",
+      "smart-naming.js",
       "background.js"
     ]
   },

@@ -35,6 +35,8 @@ const defaults = {
   cacheLimitGB: 0,
   downloadMethod: 'browser',
   askWhereToSave: false,
+  smartNaming: false,
+  maxConcurrentDownloads: 3,
   downloadEngine: 'auto',
   preferredResolution: 'best',
   preferredAudioLanguage: 'browser',
@@ -104,6 +106,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   document.getElementById('toggle-ask-save').checked = !!settings.askWhereToSave;
   document.getElementById('toggle-ask-save').addEventListener('change', e => saveSettings({ askWhereToSave: e.target.checked }));
+  document.getElementById('toggle-smart-naming').checked = !!settings.smartNaming;
+  document.getElementById('toggle-smart-naming').addEventListener('change', e => saveSettings({ smartNaming: e.target.checked }));
+  document.getElementById('edit-naming-rules').addEventListener('click', () => {
+    browser.tabs.create({ url: browser.runtime.getURL('smart-naming/smart-naming.html') });
+    window.close();
+  });
   // Download tab: the features from vid-downloader
   const bindSelect = (id, key, toValue = v => v) => {
     const el = document.getElementById(id);
@@ -112,6 +120,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     el.addEventListener('change', e => saveSettings({ [key]: toValue(e.target.value) }));
   };
   bindSelect('download-engine', 'downloadEngine');
+  bindSelect('max-downloads', 'maxConcurrentDownloads', Number);
   bindSelect('preferred-resolution', 'preferredResolution');
   bindSelect('preferred-audio-language', 'preferredAudioLanguage');
   bindSelect('audio-container', 'audioContainerPreference');

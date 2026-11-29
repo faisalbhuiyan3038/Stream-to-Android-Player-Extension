@@ -5,7 +5,7 @@ if (typeof browser === 'undefined') {
 // Chromium runs this file as a classic service worker and has to load shared.js and detect.js
 // itself; Firefox lists them before background.js in manifest.firefox.json.
 if (typeof importScripts === 'function') {
-  importScripts('shared.js', 'detect.js', 'vendor/mvd-core.js', 'sites.js');
+  importScripts('shared.js', 'detect.js', 'vendor/mvd-core.js', 'sites.js', 'smart-naming.js');
 }
 
 const NATIVE_HOST = 'stream_player_host';
@@ -140,6 +140,8 @@ let settings = {
   downloadEngine: 'auto', // download page: 'auto' (A, then B when A fails) | 'a' | 'b' (vid-downloader's ffmpeg)
   audioContainerPreference: 'best', // Engine B audio extraction: 'best' (copy) | 'mp3' | 'm4a'
   liveRecordingContainerPreference: 'mkv', // Engine B live recordings: 'mkv' | 'fmp4' | 'mp4'
+  smartNaming: false,
+  maxConcurrentDownloads: 3, // download pages that download at once; the others wait after Start (0 = no limit)     // name streams by the rules of the Smart naming page (vid-downloader's smartNaming)
   addMediaTypeSuffix: true, // "<title>_audio" / "<title>_subtitles" for extracted files
   preferredResolution: 'best', // download page preselection: 'best' | height ('1080', '720', …) (vid-downloader km)
   preferredAudioLanguage: 'browser' // download page: 'browser' | 'none' (the stream's default) | a language code
@@ -166,6 +168,11 @@ browser.storage.onChanged.addListener((changes, area) => {
     syncLinkRedirectRules();
     if (settings.cleanNames !== cleanNamesBefore) renameAllStreams().catch(() => {});
     if (!settings.webAudioFx) audioFeatureOff();
+    if (!!(changes.settings.oldValue || {}).smartNaming !== !!settings.smartNaming) smartNameAllTabs();
+  }
+  if (area === 'local' && changes.smartNamingRules) {
+    smartNamingConfig = SmartNaming.normalizeConfig(changes.smartNamingRules.newValue);
+    smartNameAllTabs();
   }
   if (area === 'local' && changes.audioFx) {
     syncAudioMenu(changes.audioFx.newValue);
@@ -1046,7 +1053,7 @@ async function addStreamLocked(tabId, url, contentType, duration, reqHeaders, ty
   if (info && info.inline) stream.inline = info.inline;
   if (info && info.drm) stream.drm = true;
   // a title the site's own data gives (Vimeo, Telegram, …) beats the cleaned page title
-  if (info && info.title) stream.title = info.title;
+  if (info && info.title) { stream.title = info.title; stream.siteTitle = true; }
   if (streamType === 'm3u8') {
     // Segments that arrived before their playlist are no longer interesting
     streams = streams.filter(s => !(s.type === 'ts' && isSegmentOf(s.url, stream)));
@@ -1064,6 +1071,93 @@ async function addStreamLocked(tabId, url, contentType, duration, reqHeaders, ty
     // vid-downloader's pipeline (vendor/mvd-core.js via sites.js): site rewrites, keys, tokens
     if (streamType === 'm3u8') SiteHandlers.processHls(tabId, stream);
   }
+  scheduleSmartNames(tabId);
+}
+
+// ─── Smart naming (smart-naming.js, vid-downloader's rules) ─────────────────────
+
+let smartNamingConfig = SmartNaming.normalizeConfig(null);
+const smartNamingReady = browser.storage.local.get('smartNamingRules').then((r) => {
+  smartNamingConfig = SmartNaming.normalizeConfig(r && r.smartNamingRules);
+}).catch(() => {});
+const smartNameTimers = new Map();
+
+// Several streams arrive at once and pages fill in late: one run per tab after a short wait
+// (plus the rule's own delay, vid-downloader's `delay` in ms).
+function scheduleSmartNames(tabId) {
+  if (!settings.smartNaming && !smartNamedTabs.has(tabId)) return;
+  clearTimeout(smartNameTimers.get(tabId));
+  smartNameTimers.set(tabId, setTimeout(() => {
+    smartNameTimers.delete(tabId);
+    applySmartNames(tabId).catch(() => {});
+  }, 400));
+}
+
+function smartNameAllTabs() {
+  storageReady.then(() => { for (const tabId of detectedStreams.keys()) scheduleSmartNames(tabId); });
+}
+
+// tabs whose streams carry a smart name (to put the usual titles back when it is switched off)
+const smartNamedTabs = new Set();
+
+async function applySmartNames(tabId) {
+  await Promise.all([settingsReady, storageReady, smartNamingReady]);
+  let tab;
+  try { tab = await browser.tabs.get(tabId); } catch { return; }
+  if (!tab || !/^https?:/i.test(tab.url || '')) return;
+  const page = stripHash(tab.url);
+  const on = settings.smartNaming && SmartNaming.applies(smartNamingConfig, tab.url);
+  const rule = SmartNaming.pickRule(smartNamingConfig, tab.url);
+  if (on && rule.delay > 0) await new Promise(r => setTimeout(r, Math.min(rule.delay, 30000)));
+  let pageValues = { values: {} };
+  if (on && SmartNaming.hasSelectors(rule.vars)) {
+    try {
+      const [res] = await browser.scripting.executeScript({ target: { tabId }, func: SmartNaming.collectValues, args: [rule.vars] });
+      if (res && res.result) pageValues = res.result;
+    } catch { /* a page we may not script (store pages, PDFs): built-in variables only */ }
+  }
+  await runExclusive(tabId, async () => {
+    const streams = detectedStreams.get(tabId);
+    if (!streams || !streams.length) return;
+    let changed = false;
+    for (const s of streams) {
+      if (s.siteTitle || (s.pageUrl && s.pageUrl !== page)) continue;
+      if (on) {
+        if (s.smartTitle === undefined) s.autoTitle = s.title;
+        const name = SmartNaming.buildName(pageValues, { url: s.url, pageUrl: s.pageUrl || page, pageTitle: tab.title || s.pageTitle || '', fileName: s.fileName }, rule);
+        if (!name) continue;
+        if (s.title !== name || s.smartTitle !== name) { s.title = name; s.smartTitle = name; changed = true; }
+      } else if (s.smartTitle !== undefined) {
+        s.title = s.autoTitle || StreamShared.cleanPageTitle(tab.title, getDomain(tab.url)).title;
+        delete s.smartTitle;
+        delete s.autoTitle;
+        changed = true;
+      }
+    }
+    if (on) smartNamedTabs.add(tabId); else smartNamedTabs.delete(tabId);
+    if (changed) {
+      saveStreams();
+      notifyContentScript(tabId);
+    }
+  });
+}
+
+// The rules editor (smart-naming.html), vid-downloader's message shape { command }
+function handleSmartNamingCommand(message, sendResponse) {
+  const save = async (config) => {
+    smartNamingConfig = SmartNaming.normalizeConfig(config);
+    await browser.storage.local.set({ smartNamingRules: smartNamingConfig });
+    return smartNamingConfig;
+  };
+  const run = {
+    getSmartNamingConfig: async () => { await smartNamingReady; return { success: true, config: smartNamingConfig }; },
+    updateSmartNamingConfig: async () => ({ success: true, config: await save(message.config) }),
+    resetSmartNamingConfig: async () => ({ success: true, config: await save(SmartNaming.defaultConfig()) }),
+    getDefaultSmartNamingConfig: async () => ({ success: true, config: SmartNaming.defaultConfig() })
+  }[message.command];
+  if (!run) return false;
+  run().then(sendResponse, (e) => sendResponse({ success: false, error: e && e.message }));
+  return true;
 }
 
 // ─── Subtitles ───────────────────────────────────────────────────────────────
@@ -1641,6 +1735,11 @@ if (browser.downloads && browser.downloads.onDeterminingFilename) {
 
 browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // site content scripts (sites/*.js, vid-downloader's message shape { command, … })
+  if (message && message.command && /SmartNaming/.test(message.command)) {
+    // only our own pages (the rules editor) read or change the rules
+    if (!(sender.url && sender.url.startsWith(browser.runtime.getURL('')))) return false;
+    return handleSmartNamingCommand(message, sendResponse);
+  }
   if (message && message.command && SiteHandlers.handleCommand(message, sender)) return false;
   const tabId = message.tabId ?? (sender.tab && sender.tab.id);
 
@@ -1760,6 +1859,7 @@ browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status === 'complete') {
     pendingNav.delete(tabId);
     extractVideoSources(tabId);
+    scheduleSmartNames(tabId);
   }
   // Single-page apps and slow sites set the title after the stream was detected
   if (changeInfo.title && tab && /^https?:/i.test(tab.url || '')) refreshStreamTitles(tabId, tab);
@@ -1774,7 +1874,11 @@ function refreshStreamTitles(tabId, tab) {
     const title = StreamShared.cleanPageTitle(tab.title, getDomain(tab.url)).title;
     let changed = false;
     for (const s of streams) {
-      if (s.pageUrl === page && s.title !== title) {
+      if (s.pageUrl === page && s.smartTitle !== undefined) {
+        // smart-named: the rule runs again below; this is the title to go back to
+        s.autoTitle = title;
+        s.pageTitle = truncateText(tab.title || '', 60);
+      } else if (s.pageUrl === page && s.title !== title) {
         s.title = title;
         s.pageTitle = truncateText(tab.title || '', 60);
         changed = true;
@@ -1784,7 +1888,7 @@ function refreshStreamTitles(tabId, tab) {
       saveStreams();
       notifyContentScript(tabId);
     }
-  });
+  }).then(() => scheduleSmartNames(tabId));
 }
 
 browser.tabs.onRemoved.addListener((tabId) => {

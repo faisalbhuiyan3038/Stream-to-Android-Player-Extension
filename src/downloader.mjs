@@ -11,6 +11,7 @@ import { referencesOf, initSegmentOf, aesKeyOf, uriOf, startOf, endOf, byteRange
 import { fetchBytes, HttpError, createRateGate } from './fetch-robust.mjs';
 import { addMissingQuery } from './url-query.mjs';
 import { unwrapSegment } from './segment-fix.mjs';
+import { downloadSafeName } from './save-file.mjs';
 
 export { initSegmentOf, aesKeyOf, uriOf };
 
@@ -565,8 +566,11 @@ export async function downloadFile(url, { signal, onProgress = () => {}, fetchFn
   return { blob, size: blob.size, type, peakHeld: held.peak, storage: store.kind || 'memory' };
 }
 
-// "Show Name S01E02" → "Show Name S01E02.mp4", without characters file systems reject
+// "Show Name S01E02" → "Show Name S01E02.mp4", without characters file systems reject.
+// Rejected characters become spaces here (readable names in the name box); the rest of
+// vid-downloader's rules (bg:375 Pe: invisible format characters, leading dots, reserved
+// Windows names, a 248-byte cap) come from downloadSafeName.
 export function safeFileName(title, ext) {
-  const base = String(title || 'video').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 150) || 'video';
-  return `${base}.${ext}`;
+  const base = String(title || 'video').replace(/[\\/:*?"<>|\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/\p{Cf}/gu, '').replace(/\s+/g, ' ').trim() || 'video';
+  return downloadSafeName(`${base}.${ext}`);
 }
