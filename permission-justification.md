@@ -66,10 +66,12 @@ The extension does not collect, sell or send any user data to the developer or a
 Data categories to tick: "Web history" and "Website content" (handled locally only, to provide the single purpose). Certify: not sold, not used for unrelated purposes, not used for creditworthiness or lending.
 
 ==================================================
-NOTE FOR REVIEWERS (version 1.9)
+NOTE FOR REVIEWERS (version 2.0)
 ==================================================
 From version 2.0:
 Content security policy for extension pages adds 'wasm-unsafe-eval': the download page runs ffmpeg compiled to WebAssembly (vendor/engine-b/libav, packaged with the extension; no remote code) in a worker to convert streams the JavaScript downloader cannot. New content scripts (sites/*.js) read stream addresses from the pages of a few video sites (Facebook/Instagram, Bilibili, Vimeo, iQIYI) and are injected only there; their page-world helpers are web-accessible to those sites only.
+Firefox Add-ons (source code): vendor/engine-b/libav/ is libav.js 6.8.8 (ffmpeg compiled to WebAssembly) with patches, taken unchanged from the author's own extension "vid-downloader". The build scripts for that patched build are not available; the files are shipped exactly as built, are not generated from this repository, and contain no extension API calls. vendor/mvd-core.js is generated from that extension's background script by scripts/vendor-mvd.mjs (run: node scripts/vendor-mvd.mjs ../vid-downloader). All other code is built from this repository with npm ci && npm run build.
+The native host (optional, desktop) gains protocol 3: it can run the user's own ffmpeg for a download the user starts on the download page; no new extension permission (nativeMessaging was already optional).
 The "downloads" permission is requested again, now with call sites (src/save-file.mjs saveBlob/showDownload, background.js onDeterminingFilename): users asked for finished downloads to go straight into the download folder without a save dialog, which a plain download link cannot do.
 
 From version 1.9:

@@ -3,6 +3,13 @@ Firefox addon store supports some markdown, so only those are used below. Chrome
 A browser extension to detect streaming videos (M3U8, MPD, MP4) and send them to your preferred media player on Android and Windows, play them in the browser, or save them as MP4. Supports VLC, MPV, MX Player, and other players with command-line arguments.
 
 **Changelog**
+2.0
+- Merged with the author's download extension. Downloads that used to break off half way now finish: video and separate audio are fetched together, expired links are renewed, short server errors are retried, and a piece that never loads no longer fails the whole file (Retry, Save anyway, or Try ffmpeg instead).
+- Finished downloads go straight into your download folder under the video's title, without a save dialog ("Ask where to save" in the popup brings it back).
+- New second download engine, ffmpeg (runs inside the browser): any format, live stream recording (Record, then Stop and save) and audio only (M4A or MP3). The download page picks automatically, or you choose.
+- More streams found, including playlists under unusual names; tiny preview files are left out; DRM-protected streams are marked.
+- Site support for Facebook / Instagram, Vimeo, Bilibili, iQIYI, VK and more.
+- New: smart naming rules per site, a download queue (3 at once by default), preferred quality and audio language, a "Download the newest stream" shortcut, and (desktop, with the native host and ffmpeg installed) downloads with your computer's own ffmpeg.
 1.9
 - Saving big videos is safer. Saving from the built-in player no longer keeps a second copy of the video on disk while it saves. "Save again" now asks before it saves another full copy. Storage left behind by a crashed tab or browser is cleaned up automatically when the browser starts.
 - Fixed: videos played without sound on sites that keep the audio in a separate track. The stream list now shows only the main playlist, and picking a quality keeps the sound.

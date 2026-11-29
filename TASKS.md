@@ -159,7 +159,7 @@
 - [x] 9.2 (`src/engine-c.mjs`: connectNative port, `hostInfo` probe, `runHostJob`, `revealFile`; jobs from vid-downloader's own CoApp builder `cw` (vendored as `coappJob`, `sites.js engineBJob` with `engine: 'c'`); download page offers "Desktop ffmpeg" for streams when host v3 + ffmpeg + permission are there; Automatic stays A → B; remembered; Stop for live, Cancel. Unit: job built from an inline playlist. End to end with a real ffmpeg: UNTESTED here (no ffmpeg installed)) **Engine C.** When the host is installed, the download page offers it as a third engine, "C (desktop ffmpeg)".
 
 ### Phase 10: Release readiness
-- [ ] 10.1 Update `PROJECT.md` (§2 map, §3 features, §6 issues), `readme.md` changelog, `store-description.md`, `permission-justification.md` (`downloads`, `webNavigation`, wasm), and the version bump to 2.0.
-- [ ] 10.2 **AMO note.** The libav wasm has no build source. AMO reviewers may ask; Chrome Web Store is fine.
+- [x] 10.1 (PROJECT.md, readme 2.0 changelog, store-description 2.0, permission-justification 2.0 note, version 2.0 everywhere) Update `PROJECT.md` (§2 map, §3 features, §6 issues), `readme.md` changelog, `store-description.md`, `permission-justification.md` (`downloads`, `webNavigation`, wasm), and the version bump to 2.0.
+- [x] 10.2 (in permission-justification.md, reviewer note 2.0) **AMO note.** The libav wasm has no build source. AMO reviewers may ask; Chrome Web Store is fine.
 - [ ] 10.3 Full suites once each: unit, Chromium, mobile, incognito, Firefox. Then a manual check by the user: the 404 site, the file sizes, save without asking.
 
