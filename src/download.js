@@ -1,7 +1,7 @@
 // Download page: pick quality/audio, download the stream in this tab, save one MP4.
 // Opened by the background like the web player (so the page's Referer/Cookie rule applies).
 import shaka from 'shaka-player/dist/shaka-player.compiled.js';
-import { getVideoUrl, getTitle, getSubtitleList } from './page-params.mjs';
+import { getVideoUrl, getTitle, getSubtitleList, loadableUrl, inlineMime } from './page-params.mjs';
 import { describeManifest, downloadManifest, downloadFile, safeFileName, textStreamsOf, loadTextStream, segmentUrisOf } from './downloader.mjs';
 import { loadSubtitleAsVtt, parseVttCues, cuesToSrt } from './subtitles.mjs';
 import { bufferingSettings } from './prefetch.mjs';
@@ -391,7 +391,7 @@ async function main() {
   await player.attach(video);
   player.configure({ streaming: { bufferingGoal: 1, rebufferingGoal: 0 } });
   try {
-    await player.load(url);
+    await player.load(await loadableUrl(window.location, url), null, inlineMime(window.location, url));
   } catch (e) {
     return fail(new Error(`Could not read the stream (${e.code || e.message || e}).`));
   }
@@ -566,7 +566,7 @@ async function reloadManifest() {
   v.muted = true;
   await p.attach(v);
   p.configure({ streaming: { bufferingGoal: 1, rebufferingGoal: 0 } });
-  await p.load(url);
+  await p.load(await loadableUrl(window.location, url), null, inlineMime(window.location, url));
   return p.getManifest();
 }
 

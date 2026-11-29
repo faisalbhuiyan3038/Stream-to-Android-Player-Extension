@@ -37,3 +37,28 @@ export function getSubtitleList(loc) {
     return [];
   }
 }
+
+// A manifest the extension holds as text (found inside a page, rewritten, or with its key put in):
+// ?inline=<id>. The page's `url` stays the stream's address (titles, resume, cache keys); what
+// the engine loads is a blob: URL of the text, asked for from the background.
+export function getInlineId(loc) {
+  const id = new URLSearchParams(loc.search || '').get('inline') || '';
+  return /^[\w-]{1,64}$/.test(id) ? id : '';
+}
+
+const inlineUrls = new Map();
+export async function loadableUrl(loc, url) {
+  const id = getInlineId(loc);
+  if (!id) return url;
+  if (inlineUrls.has(id)) return inlineUrls.get(id);
+  const api = globalThis.browser || globalThis.chrome;
+  const r = await api.runtime.sendMessage({ type: 'getInlineManifest', id });
+  if (!r || typeof r.text !== 'string') throw new Error('The stream description is gone (open it again from the page)');
+  const blobUrl = URL.createObjectURL(new Blob([r.text], { type: r.mime || manifestMime(url) }));
+  inlineUrls.set(id, blobUrl);
+  return blobUrl;
+}
+
+export const manifestMime = url => (/\.mpd(?:[?#]|$)/i.test(url) ? 'application/dash+xml' : 'application/x-mpegurl');
+// the MIME type to give Shaka with an inline manifest (a blob: URL has no extension)
+export const inlineMime = (loc, url) => (getInlineId(loc) ? manifestMime(url) : undefined);

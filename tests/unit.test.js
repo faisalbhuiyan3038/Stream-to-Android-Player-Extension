@@ -26,11 +26,12 @@ function loadBackground({ storage, incognito = false } = {}) {
   browser.commands = undefined;
   const context = vm.createContext({
     browser, chrome: browser, console, URL, URLSearchParams, AbortController, setTimeout, clearTimeout,
-    navigator: { userAgent: 'TestUA/1.0' }, fetch: () => Promise.reject(new Error('no network in unit tests')), btoa, TextDecoder
+    navigator: { userAgent: 'TestUA/1.0' }, fetch: () => Promise.reject(new Error('no network in unit tests')), btoa, atob, TextDecoder, Blob, Response, DecompressionStream
   });
   // background.js loads shared.js itself (importScripts / manifest scripts); do the same here
   vm.runInContext(fs.readFileSync(path.join(root, 'shared.js'), 'utf8'), context, { filename: 'shared.js' });
   vm.runInContext(fs.readFileSync(path.join(root, 'detect.js'), 'utf8'), context, { filename: 'detect.js' });
+  vm.runInContext(fs.readFileSync(path.join(root, 'sites.js'), 'utf8'), context, { filename: 'sites.js' });
   vm.runInContext(fs.readFileSync(path.join(root, 'background.js'), 'utf8'), context, { filename: 'background.js' });
   return context;
 }
@@ -255,6 +256,7 @@ test('migration: users who had the ⬇️ (native yt-dlp) on keep the native dow
       const c = vm.createContext({ browser, chrome: browser, console, URL, URLSearchParams, AbortController, setTimeout, clearTimeout, navigator: { userAgent: 'T' }, fetch: () => Promise.reject(new Error('x')), btoa, TextDecoder });
       vm.runInContext(fs.readFileSync(path.join(root, 'shared.js'), 'utf8'), c);
       vm.runInContext(fs.readFileSync(path.join(root, 'detect.js'), 'utf8'), c);
+      vm.runInContext(fs.readFileSync(path.join(root, 'sites.js'), 'utf8'), c);
       vm.runInContext(fs.readFileSync(path.join(root, 'background.js'), 'utf8'), c);
       c.__saved = saved;
       return c;
@@ -567,4 +569,93 @@ test('DetectRules: response metadata, URL normalisation, replayed headers, DRM',
 test("playerHeaderRuleHeaders: the page's other request headers are replayed too", () => {
   const hs = bg.playerHeaderRuleHeaders({ referer: 'https://p/', origin: 'https://p', extra: { 'x-requested-with': 'XMLHttpRequest', 'bad name': 'x' } });
   assert.deepEqual([...hs.map(h => h.header)], ['Referer', 'Origin', 'x-requested-with']);
+});
+
+// ── sites.js (site handlers ported from vid-downloader) ──────────────────────
+
+const sites = vm.runInContext('SiteHandlers', bg);
+const plain = x => JSON.parse(JSON.stringify(x));
+
+test('sites: Vimeo player config → HLS (default CDN, avc first), .mpd DASH only, text tracks', () => {
+  const cfg = {
+    video: { id: 42, title: 'Clip', duration: 61 },
+    request: {
+      files: {
+        hls: { default_cdn: 'akfire', cdns: { akfire: { url: 'https://a/hls.m3u8', avc_url: 'https://a/avc.m3u8' }, fastly: { url: 'https://f/hls.m3u8' } } },
+        dash: { cdns: { x: { url: 'https://d/playlist.json' } } }
+      },
+      text_tracks: [{ url: 'https://t/en.vtt', lang: 'en', label: 'English' }]
+    }
+  };
+  const out = plain(sites.vimeoCandidates(cfg, { referer: 'https://player.vimeo.com/video/42' }));
+  assert.deepEqual(out.map(c => [c.type, c.url]), [['hls', 'https://a/avc.m3u8'], ['direct', 'https://t/en.vtt']]);
+  assert.equal(out[0].pageTitle, 'Clip');
+  assert.equal(out[0].duration, 61);
+  assert.equal(out[1].mediaType, 'subs');
+});
+
+test('sites: Bilibili play info → one synthesised MPD (SegmentBase index ranges, video + audio)', () => {
+  const data = {
+    timelength: 120000,
+    dash: {
+      duration: 120,
+      video: [{ id: 80, baseUrl: 'https://upos/v.m4s?a=1&b=2', bandwidth: 2000000, mimeType: 'video/mp4', codecs: 'avc1.640032', width: 1920, height: 1080, frameRate: '30', SegmentBase: { Initialization: '0-999', indexRange: '1000-1999' } }],
+      audio: [{ id: 30280, base_url: 'https://upos/a.m4s', bandwidth: 128000, mime_type: 'audio/mp4', codecs: 'mp4a.40.2', segment_base: { initialization: '0-799', index_range: '800-1199' } }]
+    }
+  };
+  const c = plain(sites.bilibiliCandidate(data, 'https://www.bilibili.com/video/BV1x'));
+  assert.equal(c.type, 'dash');
+  assert.match(c.url, /^https:\/\/www\.bilibili\.com\/__sap_inline\/.+\.mpd$/);
+  assert.equal(c.isDrm, false);
+  assert.match(c.manifestContent, /<BaseURL>https:\/\/upos\/v\.m4s\?a=1&amp;b=2<\/BaseURL><SegmentBase indexRange="1000-1999"><Initialization range="0-999"\/>/);
+  assert.match(c.manifestContent, /contentType="audio"/);
+  assert.match(c.manifestContent, /mediaPresentationDuration="PT120\.000S"/);
+  assert.equal(sites.bilibiliCandidate({ dash: { video: [{ baseUrl: 'https://x' }] } }, 'https://www.bilibili.com/'), null, 'no index ranges, nothing Shaka could read');
+});
+
+test('sites: iQIYI player data → its m3u8 text as an inline playlist, subtitles against dstl', () => {
+  const raw = { __dash: { data: { dstl: 'https://meta.video.iqiyi.com/', program: { video: [{ m3u8: '#EXTM3U\n#EXTINF:5,\nhttps://cdn/a.ts\n#EXT-X-ENDLIST' }], stl: [{ _name: 'English', srt: '/subs/en.srt' }] } } } };
+  const out = plain(sites.iqiyiCandidates(raw, 'https://www.iq.com/play/abc'));
+  assert.equal(out[0].type, 'hls');
+  assert.match(out[0].url, /^https:\/\/www\.iq\.com\/__sap_inline\/iq-.+\.m3u8$/);
+  assert.match(out[0].manifestContent, /^#EXTM3U/);
+  assert.deepEqual([out[1].url, out[1].label], ['https://meta.video.iqiyi.com/subs/en.srt', 'English']);
+});
+
+test('sites: yasyadong envelope → the key goes with the playlist (checks: host, id, key path, 16 bytes)', () => {
+  const id = 'ABCDEF0123456789ABCDEF0123456789';
+  const manifest = `#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="https://yasyadong12.tv/__k/${id.toLowerCase()}"\n#EXTINF:4,\nseg0.ts\n#EXT-X-ENDLIST`;
+  const key = Buffer.from('0123456789abcdef').toString('base64');
+  const c = plain(sites.yasyadongCandidate({ id, manifest, key }, 'https://yasyadong12.tv/watch/1'));
+  assert.equal(c.url, `https://yasyadong12.tv/hls/${id}.m3u8`);
+  assert.equal(c.customDecryptionKey, Buffer.from('0123456789abcdef').toString('hex'));
+  assert.equal(sites.yasyadongCandidate({ id, manifest, key }, 'https://evil.example/watch/1'), null);
+  assert.equal(sites.yasyadongCandidate({ id, manifest, key: Buffer.from('short').toString('base64') }, 'https://yasyadong12.tv/w'), null);
+});
+
+test('sites: an m3u8 hidden in a PNG chunk (roUd) is read; a normal PNG is not', async () => {
+  const crc = Buffer.alloc(4);
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); return Buffer.concat([len, Buffer.from(type), data, crc]); };
+  const text = '#EXTM3U\n#EXTINF:4,\nseg.ts\n';
+  const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', Buffer.alloc(13)), chunk('roUd', Buffer.concat([Buffer.from([0]), Buffer.from(text)])), chunk('IEND', Buffer.alloc(0))]);
+  assert.equal(await sites.playlistFromPng(new Uint8Array(png)), text);
+  const normal = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', Buffer.alloc(13)), chunk('IEND', Buffer.alloc(0))]);
+  assert.equal(await sites.playlistFromPng(new Uint8Array(normal)), null);
+});
+
+test('sites: mp4-proxy wrapper and VK player params', () => {
+  const p = plain(sites.unwrapMp4Proxy(`https://h/mp4-proxy?url=${encodeURIComponent('https://cdn/v.mp4')}&headers=${encodeURIComponent('{"referer":"https://site/"}')}`));
+  assert.deepEqual(p, { url: 'https://cdn/v.mp4', headers: { referer: 'https://site/' } });
+  assert.equal(sites.unwrapMp4Proxy('https://h/other?url=x'), null);
+  const vkOut = plain(sites.vkFind({ payload: [{ player: { params: [{ hls: 'https://vk/v.m3u8', dash_sep: 'https://vk/v.mpd' }] } }] }));
+  assert.deepEqual(vkOut.map(x => x.type).sort(), ['dash', 'hls']);
+});
+
+test('inline manifests: relative addresses made absolute, a custom key put in as a data: URI', () => {
+  const abs = bg.absolutizeManifest('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="k.bin"\n#EXT-X-MAP:URI="init.mp4"\n#EXTINF:4,\nseg0.m4s', 'https://cdn/a/b/index.m3u8', 'm3u8');
+  assert.match(abs, /URI="https:\/\/cdn\/a\/b\/k\.bin"/);
+  assert.match(abs, /\nhttps:\/\/cdn\/a\/b\/seg0\.m4s$/);
+  assert.match(bg.absolutizeManifest('<?xml version="1.0"?><MPD type="static"><Period/></MPD>', 'https://cdn/x/m.mpd', 'mpd'), /<MPD type="static"><BaseURL>https:\/\/cdn\/x\/<\/BaseURL>/);
+  const keyed = bg.keyIntoPlaylist('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="https://k/1"\n#EXTINF:4,\ns.ts', '000102030405060708090a0b0c0d0e0f', '');
+  assert.match(keyed, /URI="data:application\/octet-stream;base64,AAECAwQFBgcICQoLDA0ODw=="/);
 });

@@ -41,6 +41,57 @@
         "shared.js",
         "web-audio.bundle.js"
       ]
+    },
+    {
+      "matches": [
+        "*://*.facebook.com/*",
+        "*://*.instagram.com/*"
+      ],
+      "js": [
+        "sites/meta-content.js"
+      ],
+      "run_at": "document_end",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "https://*.bilibili.com/*",
+        "https://*.bilibili.tv/*"
+      ],
+      "js": [
+        "sites/bilibili-content.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://*.vimeo.com/*"
+      ],
+      "js": [
+        "sites/vimeo-content.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "*://*.iq.com/*"
+      ],
+      "js": [
+        "sites/iqiyi-content.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "https://*/*"
+      ],
+      "js": [
+        "sites/yasyadong.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
     }
   ],
   "host_permissions": [
@@ -64,9 +115,48 @@
   ],
   "web_accessible_resources": [
     {
-      "resources": ["player.html", "player-shaka.html", "player-art.html",
-        "audio-worklet.bundle.js"],
-      "matches": ["<all_urls>"]
+      "resources": [
+        "player.html",
+        "player-shaka.html",
+        "player-art.html",
+        "audio-worklet.bundle.js"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    },
+    {
+      "resources": [
+        "sites/bilibili-main.js"
+      ],
+      "matches": [
+        "https://*.bilibili.com/*",
+        "https://*.bilibili.tv/*"
+      ]
+    },
+    {
+      "resources": [
+        "sites/vimeo-main.js"
+      ],
+      "matches": [
+        "*://*.vimeo.com/*"
+      ]
+    },
+    {
+      "resources": [
+        "sites/iqiyi-main.js"
+      ],
+      "matches": [
+        "*://*.iq.com/*"
+      ]
+    },
+    {
+      "resources": [
+        "sites/yasyadong-main.js"
+      ],
+      "matches": [
+        "https://*/*"
+      ]
     }
   ],
   "icons": {

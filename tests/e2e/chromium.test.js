@@ -846,6 +846,32 @@ test('download: separate audio with expiring signed links completes (playlist re
   assert.ok(media.audioBytes > 0 && media.videoBytes > 0, JSON.stringify(media));
 });
 
+// Site handlers (sites.js) hand over playlists as text, sometimes with a key they obtained: the
+// players and the download page load them through ?inline=<id>. Here: the AES fixture whose key
+// address does not work, plus the key itself, as a site handler would give it.
+test('inline manifests: a site-provided playlist with its key downloads and plays', async () => {
+  const page = await openSite('/p/blank');
+  const tabId = await tabIdOf(page);
+  const fixtures = path.join(__dirname, 'fixtures', 'hls');
+  const text = fs.readFileSync(path.join(fixtures, 'enc.m3u8'), 'utf8').replace('URI="enc.key"', 'URI="no-such.key"');
+  const key = fs.readFileSync(path.join(fixtures, 'enc.key')).toString('hex');
+  const url = `${ORIGIN}/hls-real/site-inline.m3u8`;
+  await sw.evaluate(({ tabId, url, text, key }) => addCandidate(tabId, { url, type: 'hls', manifestContent: text, customDecryptionKey: key, pageTitle: 'Inline Clip' }), { tabId, url, text, key });
+  const stream = await until(async () => (await streamsOf(tabId)).find(s => s.inline));
+  assert.ok(stream, 'candidate not listed');
+  assert.equal(stream.title, 'Inline Clip');
+  const { state, data } = await downloadVia(url, 'Inline Clip', `&inline=${stream.inline}`);
+  assert.equal(state.state, 'done', JSON.stringify(state));
+  const media = await probeMedia(data, 'video/mp4');
+  assert.ok(media.duration > 20 && media.videoBytes > 0, JSON.stringify(media));
+  const player = await ctx.newPage();
+  await player.goto(`chrome-extension://${extId}/player-shaka.html?url=${encodeURIComponent(url)}&inline=${stream.inline}`);
+  const played = await until(() => player.evaluate(() => { const v = document.querySelector('video'); return v && v.currentTime > 0.5 && !v.error; }), { timeout: 20000 });
+  assert.ok(played, 'the inline playlist did not play');
+  await player.close();
+  await page.close();
+});
+
 test('download: fMP4 HLS becomes one seekable MP4 (ftyp, moov, sidx, fragments)', async () => {
   const { state, data, name } = await downloadVia(`${ORIGIN}/hls-real/index.m3u8`, 'Test Clip S01E02');
   assert.equal(state.state, 'done', JSON.stringify(state));

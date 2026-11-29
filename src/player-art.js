@@ -8,7 +8,7 @@ import Artplayer from 'artplayer';
 import Hls from 'hls.js';
 import shaka from 'shaka-player/dist/shaka-player.compiled.js';
 import { loadSubtitleAsVtt, sanitizeVttForHtml } from './subtitles.mjs';
-import { getVideoUrl, getSubtitleList, getTitle, getPreferredHeight } from './page-params.mjs';
+import { getVideoUrl, getSubtitleList, getTitle, getPreferredHeight, getInlineId, loadableUrl, inlineMime, manifestMime } from './page-params.mjs';
 import { attachPlaybackMemory, lockOrientationOnFullscreen, makeToast, createMemory } from './player-memory.mjs';
 import { SegmentPrefetcher, bufferingSettings } from './prefetch.mjs';
 import { createPrefetchLoader } from './hls-prefetch.mjs';
@@ -294,8 +294,7 @@ async function main() {
           }
         });
         engine = hlsEngine(hls, { canAuto: !cache, onChange: menusChanged });
-        hls.loadSource(url);
-        hls.attachMedia(video);
+        loadableUrl(window.location, url).then((u) => { hls.loadSource(u); hls.attachMedia(video); }, (e) => { errorEl.textContent = e.message; });
       },
       async mpd(video, url, player) {
         if (player.mpd) await player.mpd.destroy();
@@ -317,7 +316,7 @@ async function main() {
           errorEl.textContent = `Playback error (${d.code})`;
         });
         try {
-          await sp.load(url);
+          await sp.load(await loadableUrl(window.location, url), null, inlineMime(window.location, url));
         } catch (e) {
           errorEl.textContent = `Failed to load: ${e.message || e.code || e}`;
           return;

@@ -3,7 +3,7 @@
 import shaka from 'shaka-player/dist/shaka-player.ui.js';
 import 'shaka-player/dist/controls.css';
 import { loadSubtitleAsVtt } from './subtitles.mjs';
-import { getVideoUrl, getSubtitleList, getTitle, getPreferredHeight } from './page-params.mjs';
+import { getVideoUrl, getSubtitleList, getTitle, getPreferredHeight, getInlineId, loadableUrl, inlineMime, manifestMime } from './page-params.mjs';
 import { attachPlaybackMemory, createMemory, closestHeight, makeToast } from './player-memory.mjs';
 import { bufferingSettings } from './prefetch.mjs';
 import { openPlayerCache } from './stream-cache.mjs';
@@ -238,7 +238,7 @@ async function init() {
 
   let subtitlesLoaded = Promise.resolve();
   try {
-    await player.load(videoUrl);
+    await player.load(await loadableUrl(window.location, videoUrl), null, inlineMime(window.location, videoUrl));
     playback.applyRate(); // Shaka sets the rate to 1 during load
     applyPreferredQuality(player, { wholeVideo: !!cache });
     watchQualityChoice(player);

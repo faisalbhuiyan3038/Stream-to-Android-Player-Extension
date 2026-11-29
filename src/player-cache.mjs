@@ -40,8 +40,10 @@ function extensionApi() {
 // background with this tab's Referer/Cookie rule, so anything missing can still be fetched).
 // choice: { height, bandwidth, audioLanguage } of what is playing.
 export async function saveStreamFromCache(cache, { url, title, choice = {}, partial = false }) {
-  const subs = new URLSearchParams(globalThis.location.search).get('subs') || '';
+  const here = new URLSearchParams(globalThis.location.search);
+  const subs = here.get('subs') || '';
   const message = { type: 'saveFromPlayer', url, title: title || '', subs, cache: cache.name || '' };
+  if (here.get('inline')) message.inline = here.get('inline'); // a manifest the extension holds as text
   if (partial) message.partial = '1';
   if (choice.height) message.vh = choice.height;
   if (choice.bandwidth) message.vbw = choice.bandwidth;

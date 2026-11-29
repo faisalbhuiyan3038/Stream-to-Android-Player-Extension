@@ -10,6 +10,7 @@ const EXTENSION_FILES = [
   'content.js',
   'shared.js',
   'detect.js',
+  'sites.js',
   'popup.html',
   'popup.css',
   'popup.js',
@@ -34,6 +35,7 @@ const EXTENSION_FILES = [
   'offscreen-audio.bundle.js',
   'audio-ui.css',
   'icons',
+  'sites',
   'LICENSE.md'
 ];
 

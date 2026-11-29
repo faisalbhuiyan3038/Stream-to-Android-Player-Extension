@@ -5,7 +5,7 @@ if (typeof browser === 'undefined') {
 // Chromium runs this file as a classic service worker and has to load shared.js and detect.js
 // itself; Firefox lists them before background.js in manifest.firefox.json.
 if (typeof importScripts === 'function') {
-  importScripts('shared.js', 'detect.js');
+  importScripts('shared.js', 'detect.js', 'sites.js');
 }
 
 const NATIVE_HOST = 'stream_player_host';
@@ -549,6 +549,8 @@ async function addAnalysisRule(url, headers) {
 }
 
 async function fetchText(url, headers = null) {
+  const inline = await inlineTextFor(url);
+  if (inline != null) return inline;
   const ruleId = await addAnalysisRule(url, headers);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
@@ -682,6 +684,7 @@ function forgetAnalyses(tabId) {
     }
   }
   sniffCount.delete(tabId); // a new page gets its own sniffing allowance
+  SiteHandlers.clearTab(tabId);
 }
 
 // Fetches and parses a playlist, then merges the findings into the stored stream.
@@ -1031,6 +1034,10 @@ async function addStreamLocked(tabId, url, contentType, duration, reqHeaders, ty
     if (!stream.title) stream.title = info.fileName.replace(/\.[^.]+$/, '');
   }
   if (info && info.size > 0) stream.size = info.size;
+  if (info && info.inline) stream.inline = info.inline;
+  if (info && info.drm) stream.drm = true;
+  // a title the site's own data gives (Vimeo, Telegram, …) beats the cleaned page title
+  if (info && info.title) stream.title = info.title;
   if (streamType === 'm3u8') {
     // Segments that arrived before their playlist are no longer interesting
     streams = streams.filter(s => !(s.type === 'ts' && isSegmentOf(s.url, stream)));
@@ -1197,6 +1204,8 @@ async function buildContext(tabId, url, streamUrl) {
     ua: h.userAgent || navigator.userAgent,
     cookie: settings.forwardCookies ? (h.cookie || '') : '',
     extra: h.extra || null,
+    // a manifest held as text: only when the master itself is opened (a picked variant is a real URL)
+    inline: stream && stream.inline && target.url === stream.url ? stream.inline : '',
     subtitles: detectedSubtitles.get(tabId) || []
   };
 }
@@ -1383,6 +1392,7 @@ async function openWebPlayer(ctx) {
 
   const params = new URLSearchParams({ url: ctx.url });
   if (ctx.title) params.set('title', ctx.title);
+  if (ctx.inline) params.set('inline', ctx.inline); // a manifest held as text (inlineManifests)
   if (ctx.height) params.set('vh', String(ctx.height)); // quality picked in the stream list
   if (ctx.subtitles.length > 0) {
     params.set('subs', subsParam(ctx.subtitles));
@@ -1413,6 +1423,7 @@ async function openExtensionTab(page, params, ctx) {
 async function openDownloadPage(ctx) {
   const params = new URLSearchParams({ url: ctx.url });
   if (ctx.title) params.set('title', ctx.title);
+  if (ctx.inline) params.set('inline', ctx.inline);
   if (ctx.height) params.set('vh', String(ctx.height));
   if (ctx.bandwidth) params.set('vbw', String(ctx.bandwidth));
   // The page's subtitles go into the MP4 as text tracks (or next to a plain file as .srt)
@@ -1437,7 +1448,7 @@ async function saveFromPlayer(playerTabId, m) {
     }
   } catch { /* no rule: nothing to forward */ }
   const params = new URLSearchParams({ url: String(m.url) });
-  for (const key of ['title', 'subs', 'cache', 'vh', 'vbw', 'alang', 'partial']) {
+  for (const key of ['title', 'subs', 'cache', 'vh', 'vbw', 'alang', 'partial', 'inline']) {
     if (m[key] != null && m[key] !== '') params.set(key, String(m[key]));
   }
   params.set('autostart', '1');
@@ -1618,6 +1629,8 @@ if (browser.downloads && browser.downloads.onDeterminingFilename) {
 }
 
 browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // site content scripts (sites/*.js, vid-downloader's message shape { command, … })
+  if (message && message.command && SiteHandlers.handleCommand(message, sender)) return false;
   const tabId = message.tabId ?? (sender.tab && sender.tab.id);
 
   if (message.type === 'videoSourcesFound' && sender.tab) {
@@ -1677,6 +1690,14 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!ours || !message.url) return false;
     saveFromPlayer(sender.tab.id, message)
       .then(res => sendResponse(res), e => sendResponse({ success: false, error: e.message }));
+    return true;
+  } else if (message.type === 'getInlineManifest') {
+    const ours = sender.url && sender.url.startsWith(browser.runtime.getURL(''));
+    if (!ours) return false;
+    inlineReady.then(() => {
+      const v = inlineManifests.get(String(message.id || ''));
+      sendResponse(v ? { text: v.text, mime: v.mime } : null);
+    });
     return true;
   } else if (message.type === 'expectDownload') {
     // the download page is about to save `url` (a blob:) as `filename`; see onDeterminingFilename
@@ -1805,6 +1826,118 @@ browser.webRequest.onBeforeRequest.addListener(
   { urls: ["<all_urls>"], types: ["main_frame"] }
 );
 
+// ─── Inline manifests and site candidates ─────────────────────────────────────
+// Site handlers (sites.js, content scripts) find streams that are not a plain URL: a manifest
+// inside the page's JSON (Facebook DASH, iQIYI HLS), one rewritten to work (custom keys put in
+// as data: URIs, tokens added, obfuscation undone) or synthesised (Bilibili tracks). Like
+// vid-downloader's `manifestContent`, the text is kept here (storage.session: memory only, kept
+// across service-worker restarts) and the players / download page load it through ?inline=<id>.
+const INLINE_KEY = INCOGNITO ? 'inlineManifests:incognito' : 'inlineManifests';
+const INLINE_BUDGET = 6 * 1024 * 1024; // characters kept at most (storage.session has 10 MB)
+const inlineStore = browser.storage && browser.storage.session ? browser.storage.session : null;
+let inlineManifests = new Map(); // id → { url, text, mime, at }
+const inlineReady = (inlineStore ? inlineStore.get(INLINE_KEY).then(r => {
+  if (r && Array.isArray(r[INLINE_KEY])) inlineManifests = new Map(r[INLINE_KEY]);
+}) : Promise.resolve()).catch(() => {});
+
+function hash32(str) {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) { h = (h << 5) - h + str.charCodeAt(i); h |= 0; }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+async function putInline(url, text, type) {
+  await inlineReady;
+  const id = hash32(`${url}\n${text.length}`) + hash32(text.slice(0, 4096));
+  inlineManifests.delete(id);
+  inlineManifests.set(id, { url, text, mime: type === 'mpd' ? 'application/dash+xml' : 'application/x-mpegurl', at: Date.now() });
+  let total = 0;
+  for (const v of inlineManifests.values()) total += v.text.length;
+  for (const [k, v] of inlineManifests) {
+    if (total <= INLINE_BUDGET || k === id) break;
+    total -= v.text.length;
+    inlineManifests.delete(k);
+  }
+  if (inlineStore) inlineStore.set({ [INLINE_KEY]: [...inlineManifests] }).catch(() => {});
+  return id;
+}
+
+async function inlineTextFor(url) {
+  await inlineReady;
+  let found = null;
+  for (const v of inlineManifests.values()) if (v.url === url) found = v;
+  return found ? found.text : null;
+}
+
+// Relative addresses made absolute (the text is loaded from a blob: URL; vid-downloader bg:1170 no())
+function absolutizeManifest(text, base, type) {
+  const abs = (u) => { try { return new URL(u, base).href; } catch { return u; } };
+  if (type === 'mpd') {
+    if (/<BaseURL>\s*https?:/i.test(text)) return text;
+    const dir = base.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
+    return text.replace(/(<MPD\b[^>]*>)/i, `$1<BaseURL>${dir}</BaseURL>`);
+  }
+  return text.split(/\r?\n/).map((line) => {
+    const t = line.trim();
+    if (!t) return line;
+    if (!t.startsWith('#')) return abs(t);
+    return line.replace(/URI="([^"]+)"/g, (m, u) => (/^(data|skd):/i.test(u) ? m : `URI="${abs(u)}"`));
+  }).join('\n');
+}
+
+// A key the site handler obtained (hex), put into the playlist as a data: URI so every engine
+// (hls.js, Shaka, the downloaders) uses it (vid-downloader bg:3373 du(), -custom_decryption_key)
+function keyIntoPlaylist(text, keyHex, ivHex) {
+  const b64 = btoa(String.fromCharCode(...keyHex.match(/../g).map(h => parseInt(h, 16))));
+  return text.split(/\r?\n/).map((line) => {
+    if (!/^#EXT-X-KEY:/i.test(line) || /METHOD=NONE/i.test(line)) return line;
+    let out = /URI="/.test(line) ? line.replace(/URI="[^"]*"/, `URI="data:application/octet-stream;base64,${b64}"`) : `${line},URI="data:application/octet-stream;base64,${b64}"`;
+    if (ivHex) out = /IV=0x/i.test(out) ? out.replace(/IV=0x[0-9a-f]+/i, `IV=0x${ivHex}`) : `${out},IV=0x${ivHex}`;
+    return out;
+  }).join('\n');
+}
+
+// vid-downloader's lower-case header map → this extension's request-header record
+function headerRecord(h) {
+  if (!h) return null;
+  const rec = {};
+  const extra = {};
+  for (const [k, v] of Object.entries(h)) {
+    const n = k.toLowerCase();
+    if (v == null || v === '') continue;
+    if (n === 'referer') rec.referer = String(v);
+    else if (n === 'origin') rec.origin = String(v);
+    else if (n === 'user-agent') rec.userAgent = String(v);
+    else if (n === 'cookie') rec.cookie = String(v);
+    else if (DetectRules.keepHeader(n) && !/^(sec-|accept|content-type$)/.test(n)) extra[n] = String(v);
+  }
+  if (Object.keys(extra).length) rec.extra = extra;
+  return rec;
+}
+
+// One stream a site handler found (vid-downloader's qe() item: { url, type: hls|dash|direct,
+// mediaType, manifestContent, customDecryptionKey, customIv, headers, pageTitle, duration,
+// lang, label }).
+async function addCandidate(tabId, c, reqHeaders = null) {
+  if (!c || typeof c.url !== 'string' || tabId == null || tabId < 0) return;
+  await settingsReady;
+  if (!settings.enabled) return;
+  const headers = { ...(reqHeaders || {}), ...(headerRecord(c.headers) || {}) };
+  if (c.type === 'direct' && c.mediaType === 'subs') return addSubtitle(tabId, c.url, c.label || '', c.lang || '');
+  const ext = DetectRules.extOf(c.url);
+  const type = c.type === 'hls' ? 'm3u8' : c.type === 'dash' ? 'mpd'
+    : ['mp4', 'm4v', 'mov'].includes(ext) || !ext ? 'mp4' : c.mediaType === 'audio' ? 'audio' : 'video';
+  let text = typeof c.manifestContent === 'string' && c.manifestContent ? c.manifestContent : null;
+  if (c.customDecryptionKey && /^[0-9a-f]{32}$/i.test(c.customDecryptionKey) && type === 'm3u8') {
+    if (!text) text = await fetchText(c.url, headers);
+    if (text) text = keyIntoPlaylist(text, c.customDecryptionKey, /^[0-9a-f]{32}$/i.test(c.customIv || '') ? c.customIv : '');
+  }
+  const info = { title: typeof c.pageTitle === 'string' ? c.pageTitle.trim().slice(0, 200) : '', drm: !!c.isDrm };
+  if (text && (type === 'm3u8' || type === 'mpd')) info.inline = await putInline(c.url, absolutizeManifest(text, c.url, type), type);
+  const duration = Number(c.duration) > 0 ? Number(c.duration) : null;
+  return addStream(tabId, c.url, '', duration, headers, type, info);
+}
+
 // ─── Content sniffing (vid-downloader bg:5974 Fw) ────────────────────────────
 // An answer with a generic type (text/plain, octet-stream, …) or a manifest-like name: its
 // first 4 KB say what it is (#EXTM3U, <MPD, WEBVTT, ftyp, EBML …; detect.js DetectRules.sniff).
@@ -1904,6 +2037,9 @@ browser.webRequest.onHeadersReceived.addListener(
       frameType: details.frameType || (details.frameId > 0 ? 'sub_frame' : ''),
       initiator: details.initiator || details.originUrl || ''
     };
+
+    // vid-downloader's site handlers (sites.js) first: a site API answer they read is theirs
+    if (await SiteHandlers.handleResponse(details, reqHeaders)) return;
 
     const found = classifyUrl(url, contentType, details.type, meta);
     if (!found) return;

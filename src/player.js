@@ -5,7 +5,7 @@ import 'vidstack/define/media-community-skin.js';
 import { isHLSProvider } from 'vidstack';
 import Hls from 'hls.js';
 import { loadSubtitleAsVtt } from './subtitles.mjs';
-import { getVideoUrl, getSubtitleList, getTitle, getPreferredHeight } from './page-params.mjs';
+import { getVideoUrl, getSubtitleList, getTitle, getPreferredHeight, getInlineId, loadableUrl, inlineMime, manifestMime } from './page-params.mjs';
 import { attachPlaybackMemory, lockOrientationOnFullscreen, makeToast, createMemory } from './player-memory.mjs';
 import { SegmentPrefetcher, bufferingSettings } from './prefetch.mjs';
 import { createPrefetchLoader } from './hls-prefetch.mjs';
@@ -193,7 +193,8 @@ async function start() {
     }
   }
 
-  player.src = videoUrl;
+  // an inline manifest (?inline=) is loaded from a blob: URL, with its type said explicitly
+  player.src = getInlineId(window.location) ? { src: await loadableUrl(window.location, videoUrl), type: manifestMime(videoUrl) } : videoUrl;
 
   // Tracks are added once the source can play, so a source change during start-up
   // cannot drop them; then autoplay.
