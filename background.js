@@ -5,7 +5,7 @@ if (typeof browser === 'undefined') {
 // Chromium runs this file as a classic service worker and has to load shared.js and detect.js
 // itself; Firefox lists them before background.js in manifest.firefox.json.
 if (typeof importScripts === 'function') {
-  importScripts('shared.js', 'detect.js', 'sites.js');
+  importScripts('shared.js', 'detect.js', 'vendor/mvd-core.js', 'sites.js');
 }
 
 const NATIVE_HOST = 'stream_player_host';
@@ -848,6 +848,7 @@ function notifyContentScript(tabId) {
 // ─── Request header capture (Referer / Origin / User-Agent / Cookie) ─────────
 
 const requestHeadersById = new Map(); // requestId -> headers, bounded
+const recentRequestHeaders = new Map(); // the same, kept after the response (sites.js MvdGlue.ut)
 const WEB_REQUEST_TYPES = ["media", "xmlhttprequest", "object", "other"];
 
 function rememberRequestHeaders(details) {
@@ -865,6 +866,8 @@ function rememberRequestHeaders(details) {
   const extra = DetectRules.extraHeaders(details.requestHeaders, { credentials: !!settings.forwardCookies });
   if (Object.keys(extra).length) h.extra = extra;
   requestHeadersById.set(details.requestId, h);
+  recentRequestHeaders.set(details.requestId, h);
+  if (recentRequestHeaders.size > 400) recentRequestHeaders.delete(recentRequestHeaders.keys().next().value);
   if (requestHeadersById.size > 400) {
     requestHeadersById.delete(requestHeadersById.keys().next().value);
   }
@@ -1052,6 +1055,8 @@ async function addStreamLocked(tabId, url, contentType, duration, reqHeaders, ty
   // Duration / real quality / variants arrive later without blocking detection
   if (streamType === 'm3u8' || streamType === 'mpd') {
     scheduleAnalysis(tabId, url, streamType, headers);
+    // vid-downloader's pipeline (vendor/mvd-core.js via sites.js): site rewrites, keys, tokens
+    if (streamType === 'm3u8') SiteHandlers.processHls(tabId, stream);
   }
 }
 
@@ -1915,6 +1920,21 @@ function headerRecord(h) {
   return rec;
 }
 
+// sites.js found a rewritten manifest for a listed stream (keys put in, tokens added, …)
+async function setStreamInline(tabId, url, text, type, extra = {}) {
+  const id = await putInline(url, absolutizeManifest(text, url, type), type);
+  await runExclusive(tabId, async () => {
+    const stream = (detectedStreams.get(tabId) || []).find(s => s.url === url);
+    if (!stream) return;
+    stream.inline = id;
+    if (extra.drm) stream.drm = true;
+    if (extra.encryption && !stream.encryption) stream.encryption = extra.encryption;
+    saveStreams();
+    notifyContentScript(tabId);
+  });
+  return id;
+}
+
 // One stream a site handler found (vid-downloader's qe() item: { url, type: hls|dash|direct,
 // mediaType, manifestContent, customDecryptionKey, customIv, headers, pageTitle, duration,
 // lang, label }).
@@ -2015,6 +2035,18 @@ function addSniffed(tabId, url, reqHeaders, info, verdict) {
   if (found.kind === 'subtitle') addSubtitle(tabId, url);
   else addStream(tabId, url, '', null, reqHeaders, found.type, info);
 }
+
+// Player iframes whose HTML carries the stream (sites.js handleFrame: tokivid)
+browser.webRequest.onHeadersReceived.addListener((details) => {
+  const reqHeaders = recentRequestHeaders.get(details.requestId) || null;
+  settingsReady.then(() => { if (settings.enabled) SiteHandlers.handleFrame(details, reqHeaders); });
+}, { urls: ['*://*.tokivid.com/*'], types: ['sub_frame'] }, ['responseHeaders']);
+
+// POST bodies that a site's manifest / key request needs again (sites.js rememberRequestBody)
+try {
+  browser.webRequest.onBeforeRequest.addListener((d) => SiteHandlers.rememberRequestBody(d),
+    { urls: ['https://cdn.loadvid.com/videos/resolve-token', 'https://backend.codedamn.com/api'], types: ['xmlhttprequest', 'other'] }, ['requestBody']);
+} catch { /* requestBody unsupported */ }
 
 // ─── Web request listener (headers only, no re-fetching) ──────────────────────
 

@@ -10,6 +10,7 @@ import { decodeSubtitleBytes, toWebVtt, parseVttCues, vttTimestampOffset } from 
 import { referencesOf, initSegmentOf, aesKeyOf, uriOf, startOf, endOf, byteRange } from './shaka-refs.mjs';
 import { fetchBytes, HttpError, createRateGate } from './fetch-robust.mjs';
 import { addMissingQuery } from './url-query.mjs';
+import { unwrapSegment } from './segment-fix.mjs';
 
 export { initSegmentOf, aesKeyOf, uriOf };
 
@@ -320,6 +321,7 @@ export async function downloadManifest({ shaka, manifest, choice, parallel = 4, 
       held.sub(data.length);
       data = plain;
     }
+    data = unwrapSegment(data); // image-wrapped or XOR-disguised MPEG-TS (src/segment-fix.mjs)
     if (i === 0 || job.kind === undefined) job.kind = sniffSegment(data);
     await store.put(rawKey(job, i), data);
     stored++;

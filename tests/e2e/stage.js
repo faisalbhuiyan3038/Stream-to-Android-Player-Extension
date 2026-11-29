@@ -16,6 +16,7 @@ function stageExtension(target, edit) {
   for (const f of FILES) fs.copyFileSync(path.join(ROOT, f), path.join(dir, f));
   fs.cpSync(path.join(ROOT, 'icons'), path.join(dir, 'icons'), { recursive: true });
   fs.cpSync(path.join(ROOT, 'sites'), path.join(dir, 'sites'), { recursive: true }); // site content scripts (vid-downloader)
+  fs.cpSync(path.join(ROOT, 'vendor'), path.join(dir, 'vendor'), { recursive: true }); // vid-downloader's manifest pipeline
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, `manifest.${target}.json`), 'utf8'));
   if (edit) edit(manifest, dir);
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2));

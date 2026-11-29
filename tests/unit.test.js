@@ -26,11 +26,12 @@ function loadBackground({ storage, incognito = false } = {}) {
   browser.commands = undefined;
   const context = vm.createContext({
     browser, chrome: browser, console, URL, URLSearchParams, AbortController, setTimeout, clearTimeout,
-    navigator: { userAgent: 'TestUA/1.0' }, fetch: () => Promise.reject(new Error('no network in unit tests')), btoa, atob, TextDecoder, Blob, Response, DecompressionStream
+    navigator: { userAgent: 'TestUA/1.0' }, fetch: () => Promise.reject(new Error('no network in unit tests')), btoa, atob, TextDecoder, TextEncoder, Blob, Response, DecompressionStream, crypto: globalThis.crypto, Uint8Array, ArrayBuffer
   });
   // background.js loads shared.js itself (importScripts / manifest scripts); do the same here
   vm.runInContext(fs.readFileSync(path.join(root, 'shared.js'), 'utf8'), context, { filename: 'shared.js' });
   vm.runInContext(fs.readFileSync(path.join(root, 'detect.js'), 'utf8'), context, { filename: 'detect.js' });
+  vm.runInContext(fs.readFileSync(path.join(root, 'vendor', 'mvd-core.js'), 'utf8'), context, { filename: 'vendor/mvd-core.js' });
   vm.runInContext(fs.readFileSync(path.join(root, 'sites.js'), 'utf8'), context, { filename: 'sites.js' });
   vm.runInContext(fs.readFileSync(path.join(root, 'background.js'), 'utf8'), context, { filename: 'background.js' });
   return context;
@@ -253,9 +254,10 @@ test('migration: users who had the ⬇️ (native yt-dlp) on keep the native dow
       browser.runtime = { id: 'test', onStartup: stub(), onMessage: stub(), onInstalled: stub(), getPlatformInfo: () => Promise.resolve({ os: 'win' }), getURL: p => p };
       browser.contextMenus = undefined;
       browser.commands = undefined;
-      const c = vm.createContext({ browser, chrome: browser, console, URL, URLSearchParams, AbortController, setTimeout, clearTimeout, navigator: { userAgent: 'T' }, fetch: () => Promise.reject(new Error('x')), btoa, TextDecoder });
+      const c = vm.createContext({ browser, chrome: browser, console, URL, URLSearchParams, AbortController, setTimeout, clearTimeout, navigator: { userAgent: 'T' }, fetch: () => Promise.reject(new Error('x')), btoa, atob, TextDecoder, TextEncoder });
       vm.runInContext(fs.readFileSync(path.join(root, 'shared.js'), 'utf8'), c);
       vm.runInContext(fs.readFileSync(path.join(root, 'detect.js'), 'utf8'), c);
+      vm.runInContext(fs.readFileSync(path.join(root, 'vendor', 'mvd-core.js'), 'utf8'), c);
       vm.runInContext(fs.readFileSync(path.join(root, 'sites.js'), 'utf8'), c);
       vm.runInContext(fs.readFileSync(path.join(root, 'background.js'), 'utf8'), c);
       c.__saved = saved;

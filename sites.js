@@ -534,11 +534,244 @@
     } catch { return null; }
   }
 
+  // ── vid-downloader's own pipeline (vendor/mvd-core.js) ─────────────────────
+  // The few functions of it tied to vid-downloader's state are supplied here.
+  const MVD_RULE_BASE = 2000000000;
+  let mvdRuleSeq = 0;
+  const reEscape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const awaiting = new Map(); // tabId → [{ url, item, kind }] streams waiting for a key / query
+  root.MvdGlue = {
+    // bg:1367 Zn(): headers for one exact URL (the background's own fetch) → rule id
+    async Zn(url, headers) {
+      const dnr = browser.declarativeNetRequest;
+      if (!dnr || !headers) return null;
+      const requestHeaders = Object.entries(headers)
+        .filter(([k, v]) => v != null && v !== '' && /^[a-z0-9-]+$/i.test(k) && !/^(host|content-length|connection|accept-encoding|range)$/i.test(k))
+        .map(([header, value]) => ({ header, operation: 'set', value: String(value) }));
+      if (!requestHeaders.length) return null;
+      const id = MVD_RULE_BASE + (mvdRuleSeq++ % 100000000);
+      const condition = /[|*^]/.test(url) || /[^\x21-\x7e]/.test(url) || url.length > 1500
+        ? { regexFilter: `^${reEscape(url.slice(0, 1500))}`, tabIds: [-1], resourceTypes: ['xmlhttprequest', 'other'] }
+        : { urlFilter: `|${url}|`, tabIds: [-1], resourceTypes: ['xmlhttprequest', 'other'] };
+      try {
+        await dnr.updateSessionRules({ removeRuleIds: [id], addRules: [{ id, priority: 2, action: { type: 'modifyHeaders', requestHeaders }, condition }] });
+        return id;
+      } catch { return null; }
+    },
+    async hn(id) {
+      if (id == null || !browser.declarativeNetRequest) return false;
+      try { await browser.declarativeNetRequest.updateSessionRules({ removeRuleIds: [id] }); return true; } catch { return false; }
+    },
+    // bg ut(): the request headers captured for a request id (lower-case map)
+    ut(requestId) { return headerMap(recentRequestHeaders.get(requestId) || null); },
+    // bg:3862 Is(): key / query data from a site endpoint patches the streams waiting for it
+    async Is({ tabId, requestId, url, awaitingKind = null, resolveData, buildPatch, shouldPatchVideo = null }) {
+      const data = await resolveData({ requestId, url, tabId });
+      if (!data) return;
+      const patch = buildPatch(data);
+      const list = awaiting.get(tabId) || [];
+      const left = [];
+      for (const w of list) {
+        const kindOk = !awaitingKind || !w.kind || w.kind === awaitingKind;
+        let match = kindOk;
+        if (match && shouldPatchVideo) { try { match = !!shouldPatchVideo(w.item); } catch { match = false; } }
+        if (!match) { left.push(w); continue; }
+        const item = { ...w.item, ...patch };
+        await applyHlsResult(tabId, w.url, item, w.headers).catch(() => {});
+      }
+      awaiting.set(tabId, left);
+    }
+  };
+
+  const b64 = s => btoa(unescape(encodeURIComponent(s)));
+  function withQuery(text, query, base) {
+    if (!query) return text;
+    const q = query.replace(/^[?&]/, '');
+    const add = (u) => { try { const x = new URL(u, base); for (const [k, v] of new URLSearchParams(q)) if (!x.searchParams.has(k)) x.searchParams.append(k, v); return x.href; } catch { return u; } };
+    return text.split(/\r?\n/).map((line) => {
+      const t = line.trim();
+      if (!t) return line;
+      if (!t.startsWith('#')) return /^data:/i.test(t) ? line : add(t);
+      return line.replace(/URI="([^"]+)"/g, (m, u) => (/^(data|skd):/i.test(u) ? m : `URI="${add(u)}"`));
+    }).join('\n');
+  }
+
+  // A track of a master (variant / audio / subtitles) that vid-downloader rewrote or keyed: its
+  // playlist goes into the master as a data: URI, so one inline text carries everything
+  async function trackText(track, headers) {
+    let text = track.manifestContent || null;
+    if (!text && !track.customDecryptionKey && !track.appendQuery) return null;
+    if (!text) text = await fetchText(track.url, headers);
+    if (!text) return null;
+    text = absolutizeManifest(text, track.url, 'm3u8');
+    if (track.appendQuery) text = withQuery(text, track.appendQuery, track.url);
+    if (track.customDecryptionKey) text = keyIntoPlaylist(text, track.customDecryptionKey, track.customIv || '');
+    return text;
+  }
+
+  async function applyHlsResult(tabId, url, r, headers) {
+    if (!r || r.status !== 'success') return;
+    if (r.awaitingExternalData) {
+      const list = awaiting.get(tabId) || [];
+      if (!list.some(w => w.url === url)) list.push({ url, item: r, kind: r.awaitingExternalData.kind || null, headers });
+      awaiting.set(tabId, list);
+      return;
+    }
+    const tracks = [...((r.tracks && r.tracks.video) || []), ...((r.tracks && r.tracks.audio) || []), ...((r.tracks && r.tracks.subs) || [])];
+    const changedTracks = r.isMaster ? tracks.filter(t => t && t.url && (t.manifestContent || t.customDecryptionKey)) : [];
+    const rewritten = !!(r.manifestContent || r.customDecryptionKey || (r.appendQuery && r.appendQuery !== '') || changedTracks.length);
+    if (!rewritten) {
+      if (r.isDrm) await setDrmOnly(tabId, url);
+      return;
+    }
+    let text = r.manifestContent || await fetchText(r.url || url, headers);
+    if (!text) return;
+    text = absolutizeManifest(text, r.url || url, 'm3u8');
+    if (r.appendQuery) text = withQuery(text, r.appendQuery, r.url || url);
+    if (r.customDecryptionKey) text = keyIntoPlaylist(text, r.customDecryptionKey, r.customIv || '');
+    for (const t of changedTracks) {
+      const sub = await trackText(t, headers);
+      if (!sub) continue;
+      const dataUri = `data:application/x-mpegurl;base64,${b64(sub)}`;
+      text = text.split(/\r?\n/).map((line) => {
+        const l = line.trim();
+        if (!l.startsWith('#') && l && (l === t.url || l === t.originalUrl)) return dataUri;
+        return line.replace(/URI="([^"]+)"/g, (m, u) => (u === t.url ? `URI="${dataUri}"` : m));
+      }).join('\n');
+    }
+    await setStreamInline(tabId, url, text, 'm3u8', { drm: !!r.isDrm, encryption: r.encryptionType || null });
+  }
+
+  async function setDrmOnly(tabId, url) {
+    await runExclusive(tabId, async () => {
+      const s = (detectedStreams.get(tabId) || []).find(x => x.url === url);
+      if (s && !s.drm) { s.drm = true; saveStreams(); notifyContentScript(tabId); }
+    });
+  }
+
+  // Every playlist the background lists goes through vid-downloader's HLS pipeline once
+  // (bg:4145 Fs: fetch, site-specific de-obfuscation/decryption of the manifest, keys from the
+  // page or a key endpoint, tokens, Chaturbate edge refresh, DPlayer config, …). Its findings
+  // become the stream's inline manifest; with nothing to change, nothing happens. 2 at a time.
+  const hlsQueue = [];
+  let hlsActive = 0;
+  const hlsDone = new Set();
+  function processHls(tabId, stream) {
+    if (!root.MvdCore || !stream || !stream.url || stream.inline) return;
+    const key = `${tabId}|${norm(stream.url)}`;
+    if (hlsDone.has(key)) return;
+    hlsDone.add(key);
+    if (hlsDone.size > 2000) hlsDone.delete(hlsDone.values().next().value);
+    hlsQueue.push(async () => {
+      const headers = headerMap({ ...(stream.headers || {}), cookie: (stream.headers && stream.headers.cookie) || '' });
+      const item = {
+        url: stream.url, normalizedUrl: norm(stream.url), headers, tabId, pageUrl: stream.pageUrl || '', initiator: stream.pageUrl || '',
+        frameId: null, metadata: { initiator: stream.pageUrl || '' }
+      };
+      let r = null;
+      try { r = await root.MvdCore.parseHls(item); } catch { r = null; }
+      await applyHlsResult(tabId, stream.url, r, headers);
+    });
+    pumpHls();
+  }
+  function pumpHls() {
+    while (hlsActive < 2 && hlsQueue.length) {
+      const job = hlsQueue.shift();
+      hlsActive++;
+      job().catch(() => {}).finally(() => { hlsActive--; pumpHls(); });
+    }
+  }
+
+  // ── key endpoints (vid-downloader bg:6841 kf, first part) ──────────────────
+  // A site's key / access endpoint answered: the streams of that tab waiting for it get the key
+  // (or the query string) through MvdGlue.Is. Returns true when the response was such an endpoint.
+  async function handleKeyEndpoint(details, tabId) {
+    const C = root.MvdCore;
+    if (!C) return false;
+    const url = details.url;
+    const requestId = details.requestId;
+    const resume = async () => true; // applyHlsResult already updated the stream
+    try {
+      if (C.isCodedamnApi(url)) {
+        const body = requestId ? C.takeBody(requestId) : undefined;
+        await C.codedamnKey({ tabId, requestId, url, requestBody: body, resumeDeferredProcessing: resume });
+        return true;
+      }
+      if (C.isBoomstreamKey(url)) { await C.boomstreamKey({ tabId, requestId, url, resumeDeferredProcessing: resume }); return true; }
+      if (url.startsWith('https://kms.chorki.com/v1/keys?content_id=')) {
+        await C.resolveKey({ label: 'Chorki', tabId, requestId, url, resolveHexKey: ({ requestId: r, url: u }) => C.fetchHexKey({ label: 'Chorki', requestId: r, url: u }), resumeDeferredProcessing: resume });
+        return true;
+      }
+      if (url.includes('muchohentai.com') && (url.includes('key.bin') || url.includes('key='))) {
+        await C.resolveKey({ label: 'MuchoHentai', tabId, requestId, url, resolveHexKey: C.muchohentaiKey, resumeDeferredProcessing: resume });
+        return true;
+      }
+      if (C.isReelyKey(url)) {
+        await C.resolveKey({
+          label: 'Reely', tabId, requestId, url, resolveHexKey: C.reelyKey, resumeDeferredProcessing: resume,
+          shouldPatchVideo: (p) => { try { return new URL(p.url || p.normalizedUrl).hostname.toLowerCase().includes('.reely.') && new URL(p.keyUrl).hostname.toLowerCase().includes('placeholder.com'); } catch { return false; } }
+        });
+        return true;
+      }
+      if (C.isAv01Access(url)) {
+        const id = C.av01AccessId(url);
+        const cacheKey = C.tabScopedKey(tabId, id);
+        await root.MvdGlue.Is({
+          tabId, requestId, url, awaitingKind: 'append-query',
+          resolveData: async ({ requestId: r, url: u }) => C.cachedData({
+            label: 'AV01', cacheKeys: [cacheKey],
+            fetchData: async () => {
+              const h = r ? root.MvdGlue.ut(r) : null;
+              const res = await C.fetchLikePage(u, h, { credentials: 'include', timeoutMs: 10000, maxRetries: 2 });
+              return res.success && typeof res.content === 'string' ? C.av01AppendQuery(res.content, cacheKey) || null : null;
+            }
+          }),
+          buildPatch: f => ({ appendQuery: f.appendQuery, processing: false, awaitingExternalData: null }),
+          shouldPatchVideo: f => f && f.awaitingExternalData && f.awaitingExternalData.cacheKey === cacheKey
+        });
+        return true;
+      }
+    } catch { return true; }
+    return false;
+  }
+
+  // POST bodies some manifest / key requests need again (loadvid resolve-token, codedamn API)
+  function rememberRequestBody(details) {
+    const C = root.MvdCore;
+    if (!C || String(details.method || '').toUpperCase() !== 'POST' || !details.requestId) return;
+    const loadvid = C.isLoadvidResolve(details.url);
+    if (!loadvid && !C.isCodedamnApi(details.url)) return;
+    if (loadvid || C.codedamnRequest(details.requestBody)) C.rememberBody(details.requestId, details.requestBody);
+  }
+
+  // ── player iframes whose HTML carries the stream (vid-downloader bg:6955-6990) ──
+  // tokivid: window.__V_DATA__ (base64 JSON) holds the playlist address. (Abyss iframes are
+  // recognised the same way, but their reconstructed segment list needs vid-downloader's
+  // browser download engine: Phase 5.)
+  async function handleFrame(details, reqHeaders) {
+    const C = root.MvdCore;
+    if (!C || !C.isTokividFrame(details)) return false;
+    const tabId = details.tabId;
+    if (tabId == null || tabId < 0) return true;
+    const h = headerMap(reqHeaders);
+    try {
+      const res = await C.fetchLikePage(details.url, h, { credentials: 'include', timeoutMs: 10000, maxRetries: 1 });
+      if (!res.success || typeof res.content !== 'string') return true;
+      const found = await C.tokividPlaylist({ html: res.content, iframeUrl: details.url, headers: h });
+      if (found && found.playlistUrl) await addCandidate(tabId, { url: found.playlistUrl, type: 'hls', headers: h || { referer: details.url } }, reqHeaders);
+    } catch { /* not readable */ }
+    return true;
+  }
+
   // ── entry points used by background.js ─────────────────────────────────────
   // A response the background saw (onHeadersReceived). Returns true when a site handler took
   // it (the generic detection is then skipped, as in vid-downloader's kf()).
   async function handleResponse(details, reqHeaders) {
     const h = headerMap(reqHeaders);
+    if (root.MvdCore && keyEndpointLike(details.url)) {
+      const t = details.tabId >= 0 ? details.tabId : await tabForWorkerRequest(details);
+      if (t != null && await handleKeyEndpoint(details, t)) return true;
+    }
     const proxied = unwrapMp4Proxy(details.url);
     const handler = proxied ? null : NETWORK.find((p) => { try { return p.match(details, h); } catch { return false; } });
     if (!proxied && !handler) return false;
@@ -553,6 +786,9 @@
     for (const c of found) await addCandidate(tabId, c, reqHeaders);
     return true;
   }
+
+  // cheap pre-check before the async key-endpoint dispatch
+  const keyEndpointLike = u => /codedamn\.com|boomstream|kms\.chorki\.com|muchohentai\.com|reely|\/api\/v\d+\/videos\/\d+\//i.test(u);
 
   // ── content-script messages (vid-downloader bg:8512 Cp) ────────────────────
   const YAS_HOST = /^(?:www\.)?(?:yasyadong|yaskorea)\d+\.tv$/i;
@@ -628,10 +864,12 @@
 
   function clearTab(tabId) {
     for (const p of NETWORK) if (typeof p.clearState === 'function') p.clearState(tabId);
+    awaiting.delete(tabId);
+    for (const k of [...hlsDone]) if (k.startsWith(`${tabId}|`)) hlsDone.delete(k);
   }
 
   root.SiteHandlers = {
-    handleResponse, handleCommand, clearTab, siteFetch, headerMap, yasyadongCandidate,
+    handleResponse, handleCommand, clearTab, siteFetch, headerMap, yasyadongCandidate, processHls, applyHlsResult, withQuery, rememberRequestBody, handleFrame,
     // exported for the content-script commands and the unit tests
     vimeoCandidates, bilibiliCandidate, iqiyiCandidates, playlistFromPng, unwrapMp4Proxy, vkFind, hashStr,
     NETWORK

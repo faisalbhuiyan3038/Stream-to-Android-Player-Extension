@@ -25,6 +25,7 @@
     "scripts": [
       "shared.js",
       "detect.js",
+      "vendor/mvd-core.js",
       "sites.js",
       "background.js"
     ]

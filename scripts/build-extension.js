@@ -36,6 +36,7 @@ const EXTENSION_FILES = [
   'audio-ui.css',
   'icons',
   'sites',
+  'vendor',
   'LICENSE.md'
 ];
 

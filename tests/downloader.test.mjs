@@ -350,3 +350,18 @@ test('downloadFile: a connection that breaks off is resumed from where it stoppe
   assert.deepEqual(new Uint8Array(await out.blob.arrayBuffer()), whole);
   assert.equal(out.type, 'video/mp4');
 });
+
+test('unwrapSegment: PNG-wrapped and XOR-disguised MPEG-TS are put right; real segments pass unchanged', async () => {
+  const { unwrapSegment } = await import('../src/segment-fix.mjs');
+  const ts = new Uint8Array(188 * 6);
+  for (let p = 0; p < 6; p++) { ts[p * 188] = 0x47; ts[p * 188 + 1] = p; }
+  assert.equal(unwrapSegment(ts), ts, 'plain TS untouched');
+  const png = new Uint8Array(100 + ts.length);
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  png.set(ts, 100);
+  assert.deepEqual([...unwrapSegment(png)], [...ts]);
+  const xored = ts.map(b => b ^ 0xff);
+  assert.deepEqual([...unwrapSegment(xored)], [...ts]);
+  const mp4 = Uint8Array.from({ length: 2000 }, (_, i) => (i * 7) & 0xff);
+  assert.equal(unwrapSegment(mp4), mp4);
+});
