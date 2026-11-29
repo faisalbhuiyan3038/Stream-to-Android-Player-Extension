@@ -9,6 +9,7 @@ const EXTENSION_FILES = [
   'background.js',
   'content.js',
   'shared.js',
+  'detect.js',
   'popup.html',
   'popup.css',
   'popup.js',

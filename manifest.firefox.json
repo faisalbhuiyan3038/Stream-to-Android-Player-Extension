@@ -24,6 +24,7 @@
   "background": {
     "scripts": [
       "shared.js",
+      "detect.js",
       "background.js"
     ]
   },
@@ -64,6 +65,7 @@
     "notifications",
     "clipboardWrite",
     "storage",
+    "downloads",
     "declarativeNetRequest",
     "contextMenus"
   ],

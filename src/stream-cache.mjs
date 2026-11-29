@@ -19,6 +19,7 @@
 // Engine glue: src/cache-hls.mjs (hls.js fragment loader + plan) and src/cache-shaka.mjs (Shaka
 // networking scheme + plan). Plain files are cached as byte ranges (planFile).
 
+import { addMissingQuery } from './url-query.mjs';
 import { openStore, removeUnusedStores } from './segment-store.mjs';
 import { setTimer as workerTimer } from './timer.mjs';
 
@@ -41,6 +42,7 @@ export class StreamCache {
   constructor({
     store,
     fetchFn = (url, init) => globalThis.fetch(url, init),
+    masterUrl = '',
     maxParallel = 4,
     maxBytes = Infinity,
     memoryBytes = 48 * MB,
@@ -53,6 +55,7 @@ export class StreamCache {
   } = {}) {
     this.store = store;
     this.fetchFn = fetchFn;
+    this.masterUrl = masterUrl;
     this.maxParallel = Math.max(1, maxParallel);
     this.parallel = Math.min(2, this.maxParallel);
     this.maxBytes = maxBytes;
@@ -234,6 +237,13 @@ export class StreamCache {
       if (this.destroyed) return;
       item.state = 'missing';
       item.tries++;
+      // refused: the access token may only be on the master playlist's address (vid-downloader
+      // bg:4297 Co()); try the link once with the master's query string added
+      if ([401, 403, 404, 410].includes(e.status) && !item.triedMasterQuery) {
+        item.triedMasterQuery = true;
+        const withQuery = addMissingQuery(item.url, this.masterUrl);
+        if (withQuery) { item.url = withQuery; item.retryAt = 0; }
+      }
       item.retryAt = this.now() + Math.min(30000, 1000 * Math.pow(2, Math.min(item.tries - 1, 5)));
       item.reject(e);
       this.stats.failures++;
@@ -487,7 +497,7 @@ export async function planFile(url, { fetchFn = (u, i) => globalThis.fetch(u, i)
 // Opens the player's cache: an IndexedDB database of its own (deleted when the page goes away;
 // it holds a Web Lock so other pages' cleanup leaves it alone), with the byte limit lowered to
 // what the browser says is free.
-export async function openPlayerCache({ maxBytes, parallel = 4, mobile = false, onChange } = {}) {
+export async function openPlayerCache({ maxBytes, parallel = 4, mobile = false, onChange, masterUrl = '' } = {}) {
   const store = await openStore(globalThis.indexedDB, { prefix: CACHE_PREFIX });
   removeUnusedStores(globalThis.indexedDB, { prefix: CACHE_PREFIX, fallbackAgeMs: 48 * 3600 * 1000 }).catch(() => {});
   let limit = maxBytes || (mobile ? 3 : 8) * 1024 * MB;
@@ -496,7 +506,7 @@ export async function openPlayerCache({ maxBytes, parallel = 4, mobile = false, 
     const est = await navigator.storage.estimate();
     if (est && est.quota) limit = Math.min(limit, Math.max(64 * MB, (est.quota - (est.usage || 0)) * 0.8));
   } catch { /* no estimate */ }
-  const cache = new StreamCache({ store, maxParallel: parallel, maxBytes: limit, setTimer: workerTimer, onChange });
+  const cache = new StreamCache({ store, maxParallel: parallel, maxBytes: limit, setTimer: workerTimer, onChange, masterUrl });
   globalThis.addEventListener('pagehide', () => { cache.destroy(); });
   return cache;
 }

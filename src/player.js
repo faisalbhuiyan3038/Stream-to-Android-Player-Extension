@@ -112,7 +112,7 @@ async function start() {
   let cache = null;
   if (buffering.wholeVideo) {
     const update = throttle(c => { if (badge) badge.update(c.progress()); }, 500);
-    cache = await openPlayerCache({ maxBytes: buffering.cacheBytes, parallel: buffering.parallel, mobile, onChange: update })
+    cache = await openPlayerCache({ maxBytes: buffering.cacheBytes, parallel: buffering.parallel, mobile, onChange: update, masterUrl: videoUrl })
       .catch((e) => { console.warn('Whole-video download unavailable:', e); return null; });
   }
   window._cache = cache; // read by the browser tests

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sniffSegment, sequenceIv, runPool, safeFileName, describeManifest, uriOf, initSegmentOf, aesKeyOf, fetchBytes, downloadManifest } from '../src/downloader.mjs';
+import { sniffSegment, sequenceIv, runPool, safeFileName, describeManifest, uriOf, initSegmentOf, aesKeyOf, fetchBytes, downloadManifest, downloadFile } from '../src/downloader.mjs';
 import { MemoryStore } from '../src/segment-store.mjs';
 
 test('sniffSegment: TS, fMP4, ADTS/AAC (with ID3), MP3, unknown', () => {
@@ -43,7 +43,7 @@ test('runPool: keeps order, respects the limit, fails fast', async () => {
   await assert.rejects(runPool([async () => 1, async () => { throw new Error('boom'); }], 2), /boom/);
 });
 
-test('fetchBytes: range header, retries, gives up on 403/404', async () => {
+test('fetchBytes: range header, retries, gives up on a 404 after two more tries, at once on a 400', async () => {
   const calls = [];
   const responses = [{ ok: false, status: 500 }, { ok: true, status: 206, arrayBuffer: async () => new ArrayBuffer(4) }];
   const fetchFn = async (url, init) => { calls.push(init.headers.Range); return responses.shift(); };
@@ -52,7 +52,10 @@ test('fetchBytes: range header, retries, gives up on 403/404', async () => {
   assert.deepEqual(calls, ['bytes=100-199', 'bytes=100-199']);
   let n = 0;
   await assert.rejects(fetchBytes('https://x/gone', { fetchFn: async () => { n++; return { ok: false, status: 404 }; }, delay: async () => {} }), /HTTP 404/);
-  assert.equal(n, 1, 'a 404 is not retried');
+  assert.equal(n, 3, 'a 404 is tried twice more (CDN edges answer 404 for a moment)');
+  n = 0;
+  await assert.rejects(fetchBytes('https://x/bad', { fetchFn: async () => { n++; return { ok: false, status: 400 }; }, delay: async () => {} }), e => e.status === 400);
+  assert.equal(n, 1, 'a 400 is not retried');
 });
 
 test('safeFileName: strips characters file systems reject', () => {
@@ -191,3 +194,159 @@ test('Shaka reference helpers work with minified field names', () => {
     assert.deepEqual(await bytesOfBlob(out.blob), await bytesOfBlob(reference.blob));
   });
 }
+
+// ─── separate audio, expiring segment links, flaky and missing segments ──────
+// Reported: an HLS video with a separate audio playlist failed with HTTP 404 at 40–60 %. The
+// video segments were all fetched first, the audio ones after them, by which time their signed
+// links had expired. vid-downloader (ffmpeg) reads both tracks side by side and survived.
+{
+  const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), 'e2e', 'fixtures', 'hls');
+  const read = f => new Uint8Array(fs.readFileSync(path.join(fixtures, f)));
+  const segNames = fs.readFileSync(path.join(fixtures, 'index.m3u8'), 'utf8').split(/\r?\n/).filter(l => l.endsWith('.m4s'));
+  const files = new Map([['init.mp4', read('init.mp4')], ...segNames.map(n => [n, read(n)])]);
+  const nameOf = u => u.replace(/^[av]\//, '').split('?')[0];
+
+  // A video and an "audio" stream (the same fMP4 clip; only the request pattern matters here).
+  // Segment links carry the token generation `t`.
+  const manifestOf = (t = 0) => {
+    const streamOf = (id, dir) => {
+      const initRef = { getUris: () => [`${dir}/init.mp4?t=${t}`], startByte: 0, endByte: null };
+      const refs = segNames.map((n, i) => ({
+        getUris: () => [`${dir}/${n}?t=${t}`], getStartTime: () => i * 2, getEndTime: () => i * 2 + 2,
+        startByte: 0, endByte: null, initSegmentReference: initRef, aesKey: null
+      }));
+      return { id, codecs: 'avc1.42e01e', bandwidth: 1e6, height: 360, createSegmentIndex: async () => {}, segmentIndex: refs };
+    };
+    return { variants: [{ video: streamOf(1, 'v'), audio: streamOf(2, 'a') }] };
+  };
+  const tokenOf = u => Number((/[?&]t=(\d+)/.exec(u) || [, '0'])[1]);
+  const noDelay = async () => {};
+  const both = { videoId: 1, audioId: 2 };
+
+  test('downloadManifest: video and audio segments are fetched side by side, not one track after the other', async () => {
+    const asked = [];
+    const fetchFn = async (u) => { asked.push(u); return new Response(files.get(nameOf(u))); };
+    await downloadManifest({ shaka: {}, manifest: manifestOf(), choice: both, fetchFn, parallel: 1 });
+    const media = asked.filter(u => !u.includes('init.mp4'));
+    const firstHalf = media.slice(0, media.length / 2);
+    assert.ok(firstHalf.some(u => u.startsWith('a/')), `audio waited for the video: ${firstHalf.join(' ')}`);
+    assert.ok(asked.indexOf('a/init.mp4?t=0') < 2, 'both init segments come first');
+  });
+
+  test('downloadManifest: expired segment links are renewed by reading the playlist again', async () => {
+    let current = 0;
+    let served = 0;
+    // a link works for 8 requests after its playlist was read, then the CDN answers 404
+    const fetchFn = async (u) => {
+      served++;
+      if (tokenOf(u) !== current) return new Response('gone', { status: 404 });
+      if (served > 8) { current++; return new Response('gone', { status: 404 }); }
+      return new Response(files.get(nameOf(u)));
+    };
+    let refreshes = 0;
+    const out = await downloadManifest({
+      shaka: {}, manifest: manifestOf(0), choice: both, fetchFn, parallel: 2, delay: noDelay,
+      refresh: async () => { refreshes++; served = 0; return manifestOf(current); }
+    });
+    assert.ok(refreshes >= 1, 'the playlist was read again');
+    assert.equal(out.missing, undefined);
+    assert.ok(out.blob.size > 0);
+  });
+
+  test('downloadManifest: a segment that fails once (404) is tried again', async () => {
+    const failedOnce = new Set();
+    const fetchFn = async (u) => {
+      if (u.startsWith('a/') && !u.includes('init') && !failedOnce.has(u) && failedOnce.size < 3) { failedOnce.add(u); return new Response('', { status: 404 }); }
+      return new Response(files.get(nameOf(u)));
+    };
+    const out = await downloadManifest({ shaka: {}, manifest: manifestOf(), choice: both, fetchFn, delay: noDelay });
+    assert.equal(failedOnce.size, 3);
+    assert.ok(out.blob.size > 0);
+  });
+
+  test('downloadManifest: a segment that never loads is reported; Save anyway drops that stretch from every track', async () => {
+    const bad = `a/${segNames[5]}`;
+    const fetchFn = async (u) => (u.startsWith(bad) ? new Response('', { status: 404 }) : new Response(files.get(nameOf(u))));
+    const full = await downloadManifest({ shaka: {}, manifest: manifestOf(), choice: both, fetchFn: async u => new Response(files.get(nameOf(u))) });
+    // without a handler the download fails, as before
+    await assert.rejects(downloadManifest({ shaka: {}, manifest: manifestOf(), choice: both, fetchFn, delay: noDelay }), /404/);
+    let asked = null;
+    const out = await downloadManifest({
+      shaka: {}, manifest: manifestOf(), choice: both, fetchFn, delay: noDelay,
+      onMissing: async (m) => { asked = m; return 'save'; }
+    });
+    assert.equal(asked.count, 1);
+    assert.equal(asked.total, segNames.length * 2);
+    assert.equal(asked.seconds, 2);
+    assert.equal(out.missing.count, 1);
+    assert.ok(out.blob.size < full.blob.size, 'the stretch is left out');
+    assert.ok(out.blob.size > full.blob.size * 0.8);
+  });
+
+  test('downloadManifest: Retry failed pieces tries them again', async () => {
+    const bad = `a/${segNames[3]}`;
+    let broken = true;
+    const fetchFn = async (u) => (broken && u.startsWith(bad) ? new Response('', { status: 503 }) : new Response(files.get(nameOf(u))));
+    let calls = 0;
+    const out = await downloadManifest({
+      shaka: {}, manifest: manifestOf(), choice: both, fetchFn, delay: noDelay,
+      onMissing: async () => { calls++; broken = false; return 'retry'; }
+    });
+    assert.equal(calls, 1);
+    assert.equal(out.missing, undefined);
+  });
+
+  test('fetchBytes: honours Retry-After, resumes a cut-off body, slices when Range is ignored', async () => {
+    const waits = [];
+    const delay = async ms => { waits.push(ms); };
+    let n = 0;
+    const r1 = await fetchBytes('https://x/a', {
+      delay,
+      fetchFn: async () => (n++ === 0 ? new Response('', { status: 429, headers: { 'Retry-After': '3' } }) : new Response(new Uint8Array([1, 2])))
+    });
+    assert.deepEqual([...r1], [1, 2]);
+    assert.equal(waits[0], 3000);
+    // Range ignored: a 200 with the whole file → the asked part
+    const whole = new Uint8Array(100).map((_, i) => i);
+    const r2 = await fetchBytes('https://x/b', { start: 10, end: 19, delay, fetchFn: async () => new Response(whole) });
+    assert.deepEqual([...r2], [...whole.slice(10, 20)]);
+    // a body cut off half way: the rest is asked for from where it stopped
+    const ranges = [];
+    let first = true;
+    const r3 = await fetchBytes('https://x/c', {
+      delay,
+      fetchFn: async (u, init) => {
+        ranges.push(init.headers.Range || '');
+        if (first) {
+          first = false;
+          let sent = false;
+          const body = new ReadableStream({ pull(c) { if (!sent) { sent = true; c.enqueue(whole.slice(0, 40)); } else c.error(new TypeError('network error')); } });
+          return new Response(body, { status: 200, headers: { 'Content-Length': '100', 'Accept-Ranges': 'bytes' } });
+        }
+        return new Response(whole.slice(40), { status: 206, headers: { 'Content-Range': 'bytes 40-99/100' } });
+      }
+    });
+    assert.deepEqual([...r3], [...whole]);
+    assert.deepEqual(ranges, ['', 'bytes=40-']);
+  });
+}
+
+test('downloadFile: a connection that breaks off is resumed from where it stopped', async () => {
+  const whole = new Uint8Array(1000).map((_, i) => i % 251);
+  const asked = [];
+  let first = true;
+  const fetchFn = async (u, init) => {
+    asked.push(init.headers.Range || '');
+    if (first) {
+      first = false;
+      let sent = false;
+      const body = new ReadableStream({ pull(c) { if (!sent) { sent = true; c.enqueue(whole.slice(0, 300)); } else c.error(new TypeError('reset')); } });
+      return new Response(body, { headers: { 'Content-Length': '1000', 'Accept-Ranges': 'bytes', 'Content-Type': 'video/mp4' } });
+    }
+    return new Response(whole.slice(300), { status: 206, headers: { 'Content-Range': 'bytes 300-999/1000' } });
+  };
+  const out = await downloadFile('https://x/v.mp4', { fetchFn, delay: async () => {} });
+  assert.deepEqual(asked, ['', 'bytes=300-']);
+  assert.deepEqual(new Uint8Array(await out.blob.arrayBuffer()), whole);
+  assert.equal(out.type, 'video/mp4');
+});

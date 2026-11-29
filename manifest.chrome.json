@@ -53,6 +53,7 @@
     "notifications",
     "clipboardWrite",
     "storage",
+    "downloads",
     "declarativeNetRequest",
     "contextMenus",
     "tabCapture",

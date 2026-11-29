@@ -44,11 +44,19 @@
     <p id="status" class="status" role="status" aria-live="polite">Reading the stream…</p>
     <progress id="progress" max="1" value="0" hidden></progress>
     <p id="warning" class="warning" hidden></p>
+    <div id="missing" class="field" hidden>
+      <p id="missing-text" class="warning"></p>
+      <div class="buttons">
+        <button id="missing-retry" type="button" class="primary">Retry failed pieces</button>
+        <button id="missing-save" type="button">Save anyway</button>
+      </div>
+    </div>
 
     <div class="buttons">
       <button id="start" type="button" class="primary" disabled>Download MP4</button>
       <button id="cancel" type="button" hidden>Cancel</button>
       <button id="again" type="button" hidden>Save again</button>
+      <button id="show-file" type="button" hidden>Show file</button>
     </div>
     <p class="muted small">The video is downloaded segment by segment into this tab, put together as an MP4 file and saved to your downloads. Keep this tab open until it is done.</p>
   </main>

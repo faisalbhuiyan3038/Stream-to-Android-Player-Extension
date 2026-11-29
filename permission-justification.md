@@ -25,6 +25,9 @@ Used to read the URL and title of the tab in which a stream was found (the title
 storage
 Stores the user's settings, the list of streams detected per tab (cleared when the browser starts or the tab closes) and the floating button position. Data is stored locally only. (The built-in player's resume positions are kept in the extension page's own localStorage, also local. While a video plays in the built-in player, the parts of that video it has loaded are kept in the player page's own IndexedDB so it can play and save them without downloading again; that copy is deleted when the player tab closes and is never sent anywhere.)
 
+downloads
+Saves the video the user downloads with the built-in downloader page (and its optional .srt subtitle files, and a video saved from the built-in player) straight into the browser's download folder under the video's title (downloads.download with saveAs:false; a setting "Ask where to save" shows the save dialog instead), and follows that one download until the browser reports it complete or broken off, so the page can say so and offer "Show file" (downloads.show) or "Save again". onDeterminingFilename only names the extension's own downloads (others are left alone). The extension never reads or changes the user's other downloads.
+
 notifications
 Shows a notification when an action the user started fails, for example when the external player could not be launched, the native host is not installed, or a download could not start. (Used by the notify() function in background.js.)
 
@@ -65,6 +68,10 @@ Data categories to tick: "Web history" and "Website content" (handled locally on
 ==================================================
 NOTE FOR REVIEWERS (version 1.9)
 ==================================================
+From version 2.0:
+The "downloads" permission is requested again, now with call sites (src/save-file.mjs saveBlob/showDownload, background.js onDeterminingFilename): users asked for finished downloads to go straight into the download folder without a save dialog, which a plain download link cannot do.
+
+From version 1.9:
 No new permissions in 1.9 and no manifest change other than the version. The changes are in how the built-in downloader saves large videos (no second copy on disk, a confirmation before saving another copy) and in removing the extension's own leftover download storage at browser start.
 
 From version 1.7:

@@ -185,6 +185,42 @@ ${ORIGIN}/multi-hls/high.m3u8
         .replace(/^(seg\d+\.m4s)$/, `${ORIGIN}/hls-real/$1?q=${multiMatch[1]}`)).join('\n'));
     }
 
+    // Signed links that expire (reported: a separate-audio HLS failed with 404 at 40-60 %).
+    // Every playlist request issues a new token; a token stops working once 18 media requests
+    // have been served after it was issued, then the segment answers 404. Reading the playlist
+    // again gives working links. /expiring-hls/state shows what happened.
+    if (url.startsWith('/expiring-hls/')) {
+      const ex = log.expiring = log.expiring || { served: 0, issued: [], refused: 0, playlists: 0 };
+      const q = new URL(req.url, ORIGIN);
+      const issue = () => { ex.issued.push(ex.served); return ex.issued.length - 1; };
+      if (q.pathname === '/expiring-hls/state') return send(200, 'application/json', JSON.stringify(ex));
+      if (q.pathname === '/expiring-hls/master.m3u8') {
+        ex.playlists++;
+        const t = issue();
+        return m3u8(`#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="English",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES,URI="${ORIGIN}/expiring-hls/audio.m3u8?t=${t}"
+#EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=320x180,CODECS="avc1.42e01e,mp4a.40.2",AUDIO="aud"
+${ORIGIN}/expiring-hls/video.m3u8?t=${t}
+`);
+      }
+      const pl = /^\/expiring-hls\/(video|audio)\.m3u8$/.exec(q.pathname);
+      if (pl) {
+        const t = issue();
+        const src = fs.readFileSync(path.join(__dirname, 'fixtures', 'hls', pl[1] === 'video' ? 'index.m3u8' : 'audio.m3u8'), 'utf8');
+        return m3u8(src.split(/\r?\n/).map(l => l.replace(/URI="([\w.-]+)"/, (m, f) => `URI="${ORIGIN}/expiring-hls/seg/${f}?t=${t}"`)
+          .replace(/^([\w-]+\.m4s)$/, `${ORIGIN}/expiring-hls/seg/$1?t=${t}`)).join('\n'));
+      }
+      const seg = /^\/expiring-hls\/seg\/([\w.-]+)$/.exec(q.pathname);
+      if (seg) {
+        const t = Number(q.searchParams.get('t'));
+        const file = path.join(__dirname, 'fixtures', 'hls', seg[1]);
+        if (!(t in ex.issued) || ex.served - ex.issued[t] >= 18 || !fs.existsSync(file)) { ex.refused++; return send(404, 'text/plain', 'expired'); }
+        ex.served++;
+        return send(200, 'video/mp4', fs.readFileSync(file));
+      }
+    }
+
     // The fixture stream on an unreliable server: every segment fails twice (503, then 429 with
     // Retry-After: 1) before it is served. The whole-video download must still get all of them.
     const flakyMatch = /^\/flaky-hls\/([\w.-]+)$/.exec(url);
@@ -287,7 +323,17 @@ sub1.vtt
       return m3u8('#EXTM3U\n#EXTINF:5.0,\ns0.ts\n#EXT-X-ENDLIST\n');
     }
     if (url === '/proxy.php') return m3u8('#EXTM3U\n#EXTINF:10.0,\nseg1.ts\n#EXT-X-ENDLIST\n');
-    if (url === '/api/play/42') return send(200, 'text/plain', '#EXTM3U\n#EXTINF:10.0,\nseg1.ts\n#EXT-X-ENDLIST\n');
+    // an unknown type: nothing but a custom pattern makes it a stream (text/plain would be sniffed)
+    if (url === '/api/play/42') return send(200, 'application/x-unknown', '#EXTM3U\n#EXTINF:10.0,\nseg1.ts\n#EXT-X-ENDLIST\n');
+    // detection rules from vid-downloader (detect.js)
+    if (url === '/p/php-hls') return html('Php Hls', `<script>fetch('/get.php?id=1')</script>`);
+    if (url === '/get.php') return m3u8('#EXTM3U\n#EXTINF:10.0,\nseg1.ts\n#EXTINF:10.0,\nseg2.ts\n#EXT-X-ENDLIST\n');
+    if (url === '/p/sniff') return html('Sniff', `<script>fetch('/api/v/9')</script>`);
+    if (url === '/api/v/9') return send(200, 'text/plain', '#EXTM3U\n#EXTINF:12.0,\nseg1.ts\n#EXT-X-ENDLIST\n');
+    if (url === '/p/tiny') return html('Tiny', `<video src="${ORIGIN}/media/tiny.mp4" muted></video>`);
+    if (url === '/media/tiny.mp4') return send(200, 'video/mp4', Buffer.alloc(10 * 1024), { 'content-length': String(10 * 1024) });
+    if (url === '/p/disposition') return html('localhost', `<script>fetch('/dl/3')</script>`);
+    if (url === '/dl/3') return send(200, 'application/octet-stream', Buffer.alloc(300 * 1024), { 'content-disposition': 'attachment; filename="Holiday Clip.mp4"', 'content-length': String(300 * 1024) });
     if (url === '/get') return send(200, 'application/octet-stream', 'x');
 
     // ── media ────────────────────────────────────────────────

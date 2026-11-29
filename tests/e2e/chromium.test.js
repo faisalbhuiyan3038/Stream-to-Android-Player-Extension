@@ -326,8 +326,10 @@ test('duration of a playlist that needs the page Referer (analysis request carri
   assert.equal(items[0].duration, '0:05');
   // the page's request and the background's, both with the page as Referer; the rule is gone after
   assert.ok(site.log.secureReferers.length >= 2 && site.log.secureReferers.every(r => r === `${ORIGIN}/p/secure`), JSON.stringify(site.log.secureReferers));
-  const left = await sw.evaluate(async () => (await chrome.declarativeNetRequest.getSessionRules()).filter(r => r.id >= 1900000000).length);
-  assert.equal(left, 0);
+  // removed right after the fetch, without waiting: give it a moment
+  const left = () => sw.evaluate(async () => (await chrome.declarativeNetRequest.getSessionRules()).filter(r => r.id >= 1900000000).length);
+  await until(async () => (await left()) === 0, { timeout: 3000 });
+  assert.equal(await left(), 0);
   await page.close();
 });
 
@@ -505,6 +507,40 @@ test('"media" requests are detected without a stream-like URL or content type', 
   const items = await until(async () => { const r = await readItems(page); return r.length ? r : null; });
   assert.ok(items, 'media request not detected');
   assert.match(items[0].url, /\/get\?id=7$/);
+  await page.close();
+});
+
+// ── detection rules ported from vid-downloader (detect.js) ────────────────────
+test('detect.js: a playlist from get.php (type says so), a text/plain playlist (first bytes say so)', async () => {
+  let page = await openSite('/p/php-hls');
+  let items = await until(async () => { const r = await readItems(page); return r.length ? r : null; });
+  assert.ok(items, 'get.php playlist not detected');
+  assert.match(items[0].url, /get\.php\?id=1$/);
+  await until(async () => (await readItems(page))[0].duration === '0:20');
+  assert.equal((await readItems(page))[0].duration, '0:20');
+  await page.close();
+  page = await openSite('/p/sniff');
+  items = await until(async () => { const r = await readItems(page); return r.length ? r : null; });
+  assert.ok(items, 'sniffed playlist not detected');
+  assert.match(items[0].url, /\/api\/v\/9$/);
+  await page.close();
+});
+
+test('detect.js: a Content-Disposition name names the stream; a tiny file is left out', async () => {
+  // both need the network events, which are missed for a moment right after the browser starts
+  await (await openSite('/p/blank', { settle: 1500 })).close();
+  let page = await openSite('/p/disposition');
+  const tabId = await tabIdOf(page);
+  const stream = await until(async () => (await streamsOf(tabId))[0]);
+  assert.ok(stream, 'Content-Disposition media not detected');
+  assert.equal(stream.fileName, 'Holiday Clip.mp4');
+  assert.equal(stream.type, 'mp4');
+  assert.equal(stream.size, 300 * 1024);
+  await page.close();
+  // (second: right after the browser starts, webRequest events are missed for a moment and only
+  // the DOM scan, which cannot see a size, would report the file)
+  page = await openSite('/p/tiny', { settle: 2500 });
+  assert.equal((await readItems(page)).length, 0, `a 10 KB file was listed ${JSON.stringify(await streamsOf(await tabIdOf(page)))}`);
   await page.close();
 });
 
@@ -760,11 +796,15 @@ async function downloadVia(mediaUrl, title = 'Test Clip', extra = '') {
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.click('#start')]);
   const file = path.join(os.tmpdir(), `sap-dl-${Date.now()}-${download.suggestedFilename()}`);
   await download.saveAs(file);
+  // saved through the downloads API: Playwright names every download by a GUID (its download
+  // behaviour overrides the name), so the name is the one the page gave the browser. The real
+  // name in a normal browser profile is checked by tests/e2e/real-download-check.js.
+  await until(() => page.evaluate(() => ['complete', 'interrupted', 'link', 'unknown'].includes(window._download.saveState)), { timeout: 10000 });
   const state = await page.evaluate(() => window._download);
   const data = fs.readFileSync(file);
   fs.rmSync(file, { force: true });
   await page.close();
-  return { state, data, name: download.suggestedFilename() };
+  return { state, data, name: state.saveState === 'link' ? download.suggestedFilename() : state.name };
 }
 
 // Plays a downloaded file in a normal web page: duration, a seek, decoded audio
@@ -789,6 +829,22 @@ async function probeMedia(data, type) {
     return { duration, seekedTo, audioBytes: v.webkitAudioDecodedByteCount || 0, videoBytes: v.webkitVideoDecodedByteCount || 0 };
   }, { b64: data.toString('base64'), type }).finally(() => page.close());
 }
+
+// Reported: an HLS video with a separate audio playlist failed with HTTP 404 at 40-60 %
+// (signed links expiring while the video track was downloaded first). Now: video and audio are
+// fetched side by side and expired links are renewed by reading the playlist again.
+test('download: separate audio with expiring signed links completes (playlist read again)', async () => {
+  const { state, data } = await downloadVia(`${ORIGIN}/expiring-hls/master.m3u8`, 'Expiring Clip');
+  const ex = await (await fetch(`${ORIGIN}/expiring-hls/state`)).json();
+  assert.equal(state.state, 'done', JSON.stringify({ state, ex }));
+  assert.equal(state.missing, undefined);
+  assert.deepEqual(state.tracks.map(t => t.handler).sort(), ['soun', 'vide']);
+  assert.ok(ex.refused > 0, 'links did expire during the download');
+  assert.ok(ex.playlists >= 2, 'the playlist was read again');
+  const media = await probeMedia(data, 'video/mp4');
+  assert.ok(media.duration > 20, `duration ${media.duration}`);
+  assert.ok(media.audioBytes > 0 && media.videoBytes > 0, JSON.stringify(media));
+});
 
 test('download: fMP4 HLS becomes one seekable MP4 (ftyp, moov, sidx, fragments)', async () => {
   const { state, data, name } = await downloadVia(`${ORIGIN}/hls-real/index.m3u8`, 'Test Clip S01E02');
@@ -889,7 +945,7 @@ test('download: subtitles go into the MP4 as text tracks (page files + manifest 
   const done = await until(() => page.evaluate(() => ['done', 'error'].includes(window._download.state) && window._download), { timeout: 30000 });
   assert.equal(done.state, 'done', JSON.stringify(done));
   await until(() => downloads.length >= 4, { timeout: 10000 });
-  const names = downloads.map(d => d.suggestedFilename());
+  const names = await page.evaluate(() => window._savedNames); // Playwright names API downloads by GUID
   assert.deepEqual(names, ['Subbed.mp4', 'Subbed.de.srt', 'Subbed.fr.srt', 'Subbed.Old_SRT.srt']);
   const read = async d => { const f = path.join(os.tmpdir(), `sap-dl-${Date.now()}-${d.suggestedFilename()}`); await d.saveAs(f); const b = fs.readFileSync(f); fs.rmSync(f, { force: true }); return b; };
   const mp4 = await read(downloads[0]);
@@ -1123,7 +1179,7 @@ async function saveFromBadge(page) {
   const state = await dlPage.evaluate(() => window._download);
   const data = fs.readFileSync(file);
   fs.rmSync(file, { force: true });
-  return { dlPage, state, data, name: download.suggestedFilename() };
+  return { dlPage, state, data, name: state.name };
 }
 
 for (const [name, file] of [['Vidstack/hls.js', 'player.html'], ['Shaka', 'player-shaka.html'], ['ArtPlayer/hls.js', 'player-art.html']]) {
@@ -1197,7 +1253,7 @@ for (const [name, file] of [['Vidstack', 'player.html'], ['Shaka', 'player-shaka
     const [download] = await Promise.all([run.page.waitForEvent('download', { timeout: 15000 }), run.page.evaluate(() => document.querySelector('.sap-save').click())]);
     const out = path.join(os.tmpdir(), `sap-file-${Date.now()}.webm`);
     await download.saveAs(out);
-    assert.equal(download.suggestedFilename(), 'Clip.webm');
+    assert.equal(await run.page.evaluate(() => window._savedNames.at(-1)), 'Clip.webm');
     assert.ok(fs.readFileSync(out).equals(fs.readFileSync(path.join(__dirname, 'fixtures', 'clip.webm'))), 'saved file differs from the original');
     fs.rmSync(out, { force: true });
     await run.page.close();
@@ -1319,7 +1375,7 @@ test('whole video: Save while loading → "Loaded part" saves only what is loade
   const state = await dlPage.evaluate(() => window._download);
   t.diagnostic(JSON.stringify({ name: download.suggestedFilename(), duration: state.duration, fromCache: state.fromCache, fromNetwork: state.fromNetwork }));
   assert.equal(state.partial, true);
-  assert.equal(download.suggestedFilename(), 'Slow Clip (part).mp4');
+  assert.equal(state.name, 'Slow Clip (part).mp4');
   assert.equal(state.fromNetwork, 0);
   assert.ok(state.duration > 4 && state.duration < 22, `duration ${state.duration}`);
   await dlPage.close();

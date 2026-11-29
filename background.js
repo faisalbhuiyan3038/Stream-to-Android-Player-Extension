@@ -2,10 +2,10 @@
 if (typeof browser === 'undefined') {
   globalThis.browser = chrome;
 }
-// Chromium runs this file as a classic service worker and has to load shared.js itself;
-// Firefox lists shared.js before background.js in manifest.firefox.json.
+// Chromium runs this file as a classic service worker and has to load shared.js and detect.js
+// itself; Firefox lists them before background.js in manifest.firefox.json.
 if (typeof importScripts === 'function') {
-  importScripts('shared.js');
+  importScripts('shared.js', 'detect.js');
 }
 
 const NATIVE_HOST = 'stream_player_host';
@@ -112,6 +112,7 @@ let settings = {
   showCopyIcon: true,
   showPlayIcon: true,
   showDownloadIcon: true,
+  askWhereToSave: false,  // download page: false = straight into the download folder (downloads API, saveAs:false)
   defaultTapAction: 'default', // 'default' will map to 'share' on Android, 'copy' on Desktop
   webPlayerEngine: 'vidstack',
   desktopExternalMethod: 'native',
@@ -133,7 +134,9 @@ let settings = {
   bufferAheadSeconds: 0,  // 0 = automatic (120 s desktop, 60 s phone)
   cacheWholeVideo: true,  // built-in players: download the whole video while watching (src/stream-cache.mjs)
   cacheLimitGB: 0,        // 0 = automatic (8 GB desktop, 3 GB phone)
-  downloadMethod: 'browser' // ⬇️: 'browser' = built-in MP4 downloader (download.html), 'native' = yt-dlp/ffmpeg via the native host
+  downloadMethod: 'browser', // ⬇️: 'browser' = built-in MP4 downloader (download.html), 'native' = yt-dlp/ffmpeg via the native host
+  minFileSizeKB: 200,     // direct media files smaller than this are not listed (vid-downloader minFileSizeFilter; 0 = all)
+  extendDetection: true   // look at the first bytes of answers with a generic type (text/plain, octet-stream, …) (detect.js)
 };
 
 // Load settings on startup
@@ -311,7 +314,9 @@ function typeFromExtension(url) {
 // Order matters: the user's custom patterns win over every built-in filter, then a stream
 // URL embedded in a query string (which the extension filter below would otherwise reject,
 // e.g. /proxy.php?u=…m3u8), then the built-in skip list, subtitles, and finally streams.
-function classifyUrl(url, contentType, resourceType) {
+// `meta` (network path only): DetectRules.responseMeta() of the response + method/frame info.
+// { kind: 'sniff' } means the answer's first bytes decide (sniffAndAdd).
+function classifyUrl(url, contentType, resourceType, meta = null) {
   if (!/^https?:/i.test(url)) return null;
 
   const custom = StreamShared.matchCustomPattern(settings.customPatterns, url);
@@ -321,6 +326,19 @@ function classifyUrl(url, contentType, resourceType) {
   const inner = SKIP_PATTERNS.some(p => lower.includes(p)) ? '' : embeddedStreamUrl(url);
   if (inner) return { kind: 'stream', type: typeFromExtension(inner) };
 
+  // vid-downloader's rules (detect.js) look first: what the response says it is beats the
+  // extension skip list below (get.php answering application/vnd.apple.mpegurl is a playlist)
+  if (!SKIP_PATTERNS.some(p => lower.includes(p))) {
+    const m = { ...(meta || {}), contentType: (meta && meta.contentType) || String(contentType || '').toLowerCase().split(';')[0].trim(), requestType: resourceType || '' };
+    const rule = DetectRules.classify(url, m, { minSize: minFileSizeBytes(), extendDetection: !!meta && settings.extendDetection !== false });
+    if (rule && rule.reject === 'small' && meta) rememberTooSmall(url);
+    const found = ruleToFound(rule);
+    // a request behind a <video>/<audio> element is media whatever its type says: the rule below
+    // keeps it (sniffing could only lose it)
+    if (found && !(found.kind === 'sniff' && (!meta || resourceType === 'media'))) return found;
+    if (rule && rule.reject) return null;
+  }
+
   if (shouldSkipUrl(url)) return null;
   if (isSubtitleUrl(url, contentType)) return { kind: 'subtitle' };
   if (isStreamUrl(url) || isStreamContent(contentType)) return { kind: 'stream', type: null };
@@ -328,6 +346,42 @@ function classifyUrl(url, contentType, resourceType) {
   // Browsers tag the requests behind a <video>/<audio> element as "media": a stream even
   // when the URL says nothing about it (https://cdn.example/get?id=42). Audio is not.
   if (resourceType === 'media' && !/^audio\//i.test(contentType || '')) return { kind: 'stream', type: null };
+  return null;
+}
+
+const minFileSizeBytes = () => Math.max(0, Number(settings.minFileSizeKB) || 0) * 1024;
+
+// Files the network showed to be smaller than minFileSizeKB: the DOM scan (which cannot see a
+// size) must not list them either, and one it listed first is taken out again.
+const tooSmall = new Set();
+function rememberTooSmall(url) {
+  const key = DetectRules.normalizeUrl(url);
+  tooSmall.add(key);
+  if (tooSmall.size > 500) tooSmall.delete(tooSmall.values().next().value);
+  for (const [tabId, streams] of detectedStreams) {
+    if (!streams.some(s => DetectRules.normalizeUrl(s.url) === key)) continue;
+    runExclusive(tabId, async () => {
+      const list = (detectedStreams.get(tabId) || []).filter(s => DetectRules.normalizeUrl(s.url) !== key);
+      detectedStreams.set(tabId, list);
+      saveStreams();
+      updateBadge(tabId);
+      notifyContentScript(tabId);
+    });
+  }
+}
+
+// detect.js verdict → classifyUrl's answer (null: no opinion, the rules below decide)
+function ruleToFound(rule) {
+  if (!rule) return null;
+  if (rule.sniff) return { kind: 'sniff' };
+  if (rule.type === 'hls') return { kind: 'stream', type: 'm3u8' };
+  if (rule.type === 'dash') return { kind: 'stream', type: 'mpd' };
+  if (rule.type === 'direct') {
+    if (rule.mediaType === 'subs') return { kind: 'subtitle' };
+    const ext = rule.ext || '';
+    const type = ['mp4', 'm4v', 'mov'].includes(ext) ? 'mp4' : rule.mediaType === 'audio' ? 'audio' : 'video';
+    return { kind: 'stream', type };
+  }
   return null;
 }
 
@@ -472,7 +526,8 @@ async function addAnalysisRule(url, headers) {
   const requestHeaders = playerHeaderRuleHeaders({
     referer: headers.referer || '',
     origin: headers.origin || originOf(headers.referer || ''),
-    cookie: settings.forwardCookies ? (headers.cookie || '') : ''
+    cookie: settings.forwardCookies ? (headers.cookie || '') : '',
+    extra: headers.extra
   });
   // urlFilter treats | * ^ as syntax, and only takes ASCII
   if (!requestHeaders.length || /[|*^]/.test(url) || /[^\x21-\x7e]/.test(url)) return 0;
@@ -626,6 +681,7 @@ function forgetAnalyses(tabId) {
       analysisState.delete(key);
     }
   }
+  sniffCount.delete(tabId); // a new page gets its own sniffing allowance
 }
 
 // Fetches and parses a playlist, then merges the findings into the stored stream.
@@ -636,6 +692,13 @@ async function analyzeStream(tabId, url, type, headers = null) {
     const text = await fetchText(url, headers);
     if (!text) return false;
     const parsed = parseM3u8(text, url);
+    // encryption / DRM (vid-downloader bg:4355 Ds): session keys of a master, keys of a playlist
+    const noteKeys = (t, base) => {
+      const e = DetectRules.hlsEncryption(t, base);
+      if (e.isDrm) info.drm = true;
+      if (e.isEncrypted && !info.encryption) info.encryption = e.encryptionType;
+    };
+    noteKeys(text, url);
     if (parsed.isMaster) {
       // Groups with an audio playlist of their own: such a variant playlist has no sound, only
       // the master joins it to its audio (so it must not be played or listed on its own)
@@ -660,9 +723,13 @@ async function analyzeStream(tabId, url, type, headers = null) {
       info.quality = heightLabel(Math.max(0, ...parsed.variants.map(v => v.height)));
       // Duration from a media playlist: the first variant, else the next ones (one may be refused)
       for (const variant of parsed.variants.slice(0, 3)) {
-        const mediaText = await fetchText(variant.url, headers);
+        let mediaText = await fetchText(variant.url, headers);
+        // refused: the token may only be on the master's address
+        const withToken = !mediaText && StreamShared.addMissingQuery(variant.url, url);
+        if (withToken) mediaText = await fetchText(withToken, headers);
         if (!mediaText) continue;
         const media = parseM3u8(mediaText, variant.url);
+        noteKeys(mediaText, variant.url);
         info.duration = media.duration;
         info.segmentDir = media.segmentDir;
         break;
@@ -675,6 +742,9 @@ async function analyzeStream(tabId, url, type, headers = null) {
     const text = await fetchText(url, headers);
     if (!text) return false;
     const parsed = parseMpd(text);
+    const prot = DetectRules.mpdProtection(text);
+    if (prot.isDrm) info.drm = true;
+    if (prot.isEncrypted) info.encryption = prot.encryptionType;
     info.duration = parsed.duration;
     info.quality = heightLabel(parsed.maxHeight);
   } else {
@@ -688,6 +758,8 @@ async function analyzeStream(tabId, url, type, headers = null) {
     if (!stream) return;
     if (info.duration > 0 && isFinite(info.duration)) stream.duration = info.duration;
     if (info.quality) stream.quality = info.quality;
+    if (info.drm) stream.drm = true;
+    if (info.encryption) stream.encryption = info.encryption;
     if (info.variants && info.variants.length > 0) stream.variants = info.variants;
     if (info.children && info.children.length > 0) {
       stream.children = info.children;
@@ -785,6 +857,10 @@ function rememberRequestHeaders(details) {
       case 'cookie': h.cookie = value; break;
     }
   }
+  // vid-downloader bg:9345: Authorization, x-* and the like, replayed with Referer/Origin
+  // (login headers only with "Forward cookies and login headers")
+  const extra = DetectRules.extraHeaders(details.requestHeaders, { credentials: !!settings.forwardCookies });
+  if (Object.keys(extra).length) h.extra = extra;
   requestHeadersById.set(details.requestId, h);
   if (requestHeadersById.size > 400) {
     requestHeadersById.delete(requestHeadersById.keys().next().value);
@@ -807,12 +883,27 @@ function rememberRequestHeaders(details) {
 // Requests made by a page's service worker carry tabId -1. Attribute them to a tab showing
 // that origin (the active one first), as FastStream does with the request initiator.
 // Requests of our own extension (initiator chrome-/moz-extension://) match no web tab.
+// Also the origins of a tab's frames (vid-downloader bg:9169 Bo() with its frame map): a player
+// iframe's service worker fetches with the iframe's origin, not the page's. Recorded from the
+// frames' own requests (sub_frame), so no webNavigation permission is needed.
+const frameOrigins = new Map(); // tabId → Set(origin)
+browser.webRequest.onBeforeRequest.addListener((d) => {
+  if (d.tabId < 0) return;
+  const o = originOf(d.url);
+  if (!o) return;
+  const set = frameOrigins.get(d.tabId) || new Set();
+  set.add(o);
+  if (set.size > 50) set.delete(set.values().next().value);
+  frameOrigins.set(d.tabId, set);
+}, { urls: ['<all_urls>'], types: ['sub_frame'] });
+
 async function tabForWorkerRequest(details) {
   const initiator = details.initiator || originOf(details.documentUrl || details.originUrl || '');
   if (!initiator || !/^https?:/i.test(initiator)) return null;
   try {
     const tabs = await browser.tabs.query({});
-    const matching = tabs.filter(t => originOf(t.url || '') === initiator);
+    let matching = tabs.filter(t => originOf(t.url || '') === initiator);
+    if (matching.length === 0) matching = tabs.filter(t => (frameOrigins.get(t.id) || new Set()).has(initiator));
     if (matching.length === 0) return null;
     return (matching.find(t => t.active) || matching[0]).id;
   } catch {
@@ -850,15 +941,16 @@ async function renameAllStreams() {
   saveStreams();
 }
 
-function addStream(tabId, url, contentType, duration = null, reqHeaders = null, typeHint = null) {
-  return runExclusive(tabId, () => addStreamLocked(tabId, url, contentType, duration, reqHeaders, typeHint));
+// info: { fileName (Content-Disposition), size (bytes) } from the response, when known
+function addStream(tabId, url, contentType, duration = null, reqHeaders = null, typeHint = null, info = null) {
+  return runExclusive(tabId, () => addStreamLocked(tabId, url, contentType, duration, reqHeaders, typeHint, info));
 }
 
 // Tabs we opened for the built-in player. While such a tab is still about:blank its
 // own requests would otherwise look like a regular page's streams.
 const playerTabs = new Set();
 
-async function addStreamLocked(tabId, url, contentType, duration, reqHeaders, typeHint) {
+async function addStreamLocked(tabId, url, contentType, duration, reqHeaders, typeHint, info = null) {
   if (playerTabs.has(tabId)) return;
   await settingsReady;
   if (!settings.enabled) return;
@@ -882,8 +974,10 @@ async function addStreamLocked(tabId, url, contentType, duration, reqHeaders, ty
   // Cap check
   if (streams.length >= settings.maxStreams) return;
 
-  // Dedup check
-  let existing = streams.find(s => s.url === url);
+  // Dedup check (tracking and byte-range parameters do not make another stream; detect.js)
+  const key = DetectRules.normalizeUrl(url);
+  if (tooSmall.has(key)) return;
+  let existing = streams.find(s => s.url === url || DetectRules.normalizeUrl(s.url) === key);
   if (existing) {
     if (duration > 0 && isFinite(duration) && !existing.duration) {
       existing.duration = duration;
@@ -916,6 +1010,7 @@ async function addStreamLocked(tabId, url, contentType, duration, reqHeaders, ty
     userAgent: req.userAgent || navigator.userAgent
   };
   if (settings.forwardCookies && req.cookie) headers.cookie = req.cookie;
+  if (req.extra) headers.extra = req.extra;
 
   const stream = {
     url,
@@ -930,6 +1025,12 @@ async function addStreamLocked(tabId, url, contentType, duration, reqHeaders, ty
     pageUrl: stripHash(pageUrl),
     headers
   };
+  if (info && info.fileName) {
+    stream.fileName = info.fileName;
+    // a page whose title says nothing: the server's own file name names it
+    if (!stream.title) stream.title = info.fileName.replace(/\.[^.]+$/, '');
+  }
+  if (info && info.size > 0) stream.size = info.size;
   if (streamType === 'm3u8') {
     // Segments that arrived before their playlist are no longer interesting
     streams = streams.filter(s => !(s.type === 'ts' && isSegmentOf(s.url, stream)));
@@ -1095,6 +1196,7 @@ async function buildContext(tabId, url, streamUrl) {
     origin: h.origin || originOf(referer),
     ua: h.userAgent || navigator.userAgent,
     cookie: settings.forwardCookies ? (h.cookie || '') : '',
+    extra: h.extra || null,
     subtitles: detectedSubtitles.get(tabId) || []
   };
 }
@@ -1113,6 +1215,10 @@ function playerHeaderRuleHeaders(ctx) {
   if (ctx.referer) headers.push({ header: 'Referer', operation: 'set', value: ctx.referer });
   if (ctx.origin) headers.push({ header: 'Origin', operation: 'set', value: ctx.origin });
   if (ctx.cookie) headers.push({ header: 'Cookie', operation: 'set', value: ctx.cookie });
+  // the page's other request headers (Authorization, x-*; vid-downloader bg:1345 Pi())
+  for (const [name, value] of Object.entries(ctx.extra || {})) {
+    if (value && /^[a-z0-9-]+$/i.test(name)) headers.push({ header: name, operation: 'set', value: String(value) });
+  }
   return headers;
 }
 
@@ -1498,6 +1604,19 @@ async function runAction(action, ctx) {
 
 // ─── Message listener ─────────────────────────────────────────────────────────
 
+// Our own saves keep the name the download page gives them. Chromium names a blob: download
+// after its UUID once any extension listens to onDeterminingFilename, and other download
+// extensions may rename it, so the name is set here too (vid-downloader bg:7359).
+const expectedDownloads = new Map();
+if (browser.downloads && browser.downloads.onDeterminingFilename) {
+  browser.downloads.onDeterminingFilename.addListener((item, suggest) => {
+    const name = item.byExtensionId === browser.runtime.id && expectedDownloads.get(item.url || item.finalUrl);
+    if (!name) return;
+    expectedDownloads.delete(item.url || item.finalUrl);
+    suggest({ filename: name, conflictAction: 'uniquify' });
+  });
+}
+
 browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const tabId = message.tabId ?? (sender.tab && sender.tab.id);
 
@@ -1559,6 +1678,14 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     saveFromPlayer(sender.tab.id, message)
       .then(res => sendResponse(res), e => sendResponse({ success: false, error: e.message }));
     return true;
+  } else if (message.type === 'expectDownload') {
+    // the download page is about to save `url` (a blob:) as `filename`; see onDeterminingFilename
+    const ours = sender.url && sender.url.startsWith(browser.runtime.getURL(''));
+    if (!ours || !message.url) return false;
+    expectedDownloads.set(message.url, message.filename);
+    setTimeout(() => expectedDownloads.delete(message.url), 120000);
+    sendResponse({ ok: true });
+    return false;
   } else if (message.type === 'nativePing') {
     nativeSend({ action: 'ping' }).then(res => sendResponse(res));
     return true;
@@ -1622,6 +1749,7 @@ function refreshStreamTitles(tabId, tab) {
 
 browser.tabs.onRemoved.addListener((tabId) => {
   playerTabs.delete(tabId);
+  frameOrigins.delete(tabId);
   pendingNav.delete(tabId);
   audioFrames.delete(tabId);
   removeAudioCorsRule(tabId);
@@ -1677,6 +1805,84 @@ browser.webRequest.onBeforeRequest.addListener(
   { urls: ["<all_urls>"], types: ["main_frame"] }
 );
 
+// ─── Content sniffing (vid-downloader bg:5974 Fw) ────────────────────────────
+// An answer with a generic type (text/plain, octet-stream, …) or a manifest-like name: its
+// first 4 KB say what it is (#EXTM3U, <MPD, WEBVTT, ftyp, EBML …; detect.js DetectRules.sniff).
+// Fetched with the page's Referer/Origin (analysis rule), at most 2 at a time, each address
+// once, and at most 40 per tab until its list is cleared.
+const sniffed = new Map(); // normalized URL → verdict (null = nothing)
+const sniffCount = new Map(); // tabId → number of sniffs
+let sniffActive = 0;
+const sniffQueue = [];
+
+async function fetchHead(url, headers, bytes = 4096) {
+  const ruleId = await addAnalysisRule(url, headers);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const res = await fetch(url, { signal: controller.signal, headers: { Range: `bytes=0-${bytes - 1}` }, credentials: 'include' });
+    if (!res.ok) return null;
+    const reader = res.body && res.body.getReader ? res.body.getReader() : null;
+    if (!reader) return new Uint8Array(await res.arrayBuffer()).slice(0, bytes);
+    const parts = [];
+    let got = 0;
+    while (got < bytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      got += value.length;
+    }
+    reader.cancel().catch(() => {});
+    const out = new Uint8Array(Math.min(got, bytes));
+    let o = 0;
+    for (const p of parts) { const take = Math.min(p.length, out.length - o); out.set(p.subarray(0, take), o); o += take; if (o >= out.length) break; }
+    return out;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    if (ruleId) browser.declarativeNetRequest.updateSessionRules({ removeRuleIds: [ruleId] }).catch(() => {});
+  }
+}
+
+function sniffAndAdd(tabId, url, reqHeaders, info) {
+  const key = DetectRules.normalizeUrl(url);
+  if (sniffed.has(key)) {
+    const known = sniffed.get(key);
+    if (known) addSniffed(tabId, url, reqHeaders, info, known);
+    return;
+  }
+  const n = sniffCount.get(tabId) || 0;
+  if (n >= 40) return;
+  sniffCount.set(tabId, n + 1);
+  sniffed.set(key, null);
+  if (sniffed.size > 2000) sniffed.delete(sniffed.keys().next().value);
+  sniffQueue.push(async () => {
+    const headers = reqHeaders ? { referer: reqHeaders.referer, origin: reqHeaders.origin, cookie: reqHeaders.cookie, extra: reqHeaders.extra } : null;
+    const head = await fetchHead(url, headers);
+    const verdict = head ? DetectRules.sniff(head) : null;
+    sniffed.set(key, verdict);
+    if (verdict) addSniffed(tabId, url, reqHeaders, info, verdict);
+  });
+  pumpSniffs();
+}
+
+function pumpSniffs() {
+  while (sniffActive < 2 && sniffQueue.length) {
+    const job = sniffQueue.shift();
+    sniffActive++;
+    job().catch(() => {}).finally(() => { sniffActive--; pumpSniffs(); });
+  }
+}
+
+function addSniffed(tabId, url, reqHeaders, info, verdict) {
+  if (verdict.type === 'direct' && verdict.mediaType !== 'subs' && info && info.size > 0 && info.size < minFileSizeBytes()) return;
+  const found = ruleToFound(verdict);
+  if (!found || found.kind === 'sniff') return;
+  if (found.kind === 'subtitle') addSubtitle(tabId, url);
+  else addStream(tabId, url, '', null, reqHeaders, found.type, info);
+}
+
 // ─── Web request listener (headers only, no re-fetching) ──────────────────────
 
 browser.webRequest.onHeadersReceived.addListener(
@@ -1692,14 +1898,22 @@ browser.webRequest.onHeadersReceived.addListener(
     const url = details.url;
     const contentType = details.responseHeaders
       ?.find(h => h.name.toLowerCase() === 'content-type')?.value || '';
+    const meta = {
+      ...DetectRules.responseMeta(details.responseHeaders),
+      method: details.method || 'GET',
+      frameType: details.frameType || (details.frameId > 0 ? 'sub_frame' : ''),
+      initiator: details.initiator || details.originUrl || ''
+    };
 
-    const found = classifyUrl(url, contentType, details.type);
+    const found = classifyUrl(url, contentType, details.type, meta);
     if (!found) return;
     // No tab: a service worker's request (or one of our own, which resolves to no tab)
     const tabId = details.tabId >= 0 ? details.tabId : await tabForWorkerRequest(details);
     if (tabId == null) return;
-    if (found.kind === 'subtitle') addSubtitle(tabId, url);
-    else addStream(tabId, url, contentType, null, reqHeaders, found.type);
+    const info = { fileName: meta.filename, size: meta.effectiveSize };
+    if (found.kind === 'sniff') sniffAndAdd(tabId, url, reqHeaders, info);
+    else if (found.kind === 'subtitle') addSubtitle(tabId, url);
+    else addStream(tabId, url, contentType, null, reqHeaders, found.type, info);
   },
   {
     urls: ["<all_urls>"],

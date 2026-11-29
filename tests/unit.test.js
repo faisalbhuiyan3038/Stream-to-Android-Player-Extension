@@ -26,10 +26,11 @@ function loadBackground({ storage, incognito = false } = {}) {
   browser.commands = undefined;
   const context = vm.createContext({
     browser, chrome: browser, console, URL, URLSearchParams, AbortController, setTimeout, clearTimeout,
-    navigator: { userAgent: 'TestUA/1.0' }, fetch: () => Promise.reject(new Error('no network in unit tests')), btoa
+    navigator: { userAgent: 'TestUA/1.0' }, fetch: () => Promise.reject(new Error('no network in unit tests')), btoa, TextDecoder
   });
   // background.js loads shared.js itself (importScripts / manifest scripts); do the same here
   vm.runInContext(fs.readFileSync(path.join(root, 'shared.js'), 'utf8'), context, { filename: 'shared.js' });
+  vm.runInContext(fs.readFileSync(path.join(root, 'detect.js'), 'utf8'), context, { filename: 'detect.js' });
   vm.runInContext(fs.readFileSync(path.join(root, 'background.js'), 'utf8'), context, { filename: 'background.js' });
   return context;
 }
@@ -251,8 +252,9 @@ test('migration: users who had the ⬇️ (native yt-dlp) on keep the native dow
       browser.runtime = { id: 'test', onStartup: stub(), onMessage: stub(), onInstalled: stub(), getPlatformInfo: () => Promise.resolve({ os: 'win' }), getURL: p => p };
       browser.contextMenus = undefined;
       browser.commands = undefined;
-      const c = vm.createContext({ browser, chrome: browser, console, URL, URLSearchParams, AbortController, setTimeout, clearTimeout, navigator: { userAgent: 'T' }, fetch: () => Promise.reject(new Error('x')), btoa });
+      const c = vm.createContext({ browser, chrome: browser, console, URL, URLSearchParams, AbortController, setTimeout, clearTimeout, navigator: { userAgent: 'T' }, fetch: () => Promise.reject(new Error('x')), btoa, TextDecoder });
       vm.runInContext(fs.readFileSync(path.join(root, 'shared.js'), 'utf8'), c);
+      vm.runInContext(fs.readFileSync(path.join(root, 'detect.js'), 'utf8'), c);
       vm.runInContext(fs.readFileSync(path.join(root, 'background.js'), 'utf8'), c);
       c.__saved = saved;
       return c;
@@ -419,10 +421,10 @@ test('classifyUrl: stream URL carried in a query parameter', () => {
   assert.equal(bg.classifyUrl('https://site.example/page.php?next=' + encodeURIComponent('https://other.example/index.html'), '', ''), null);
 });
 
-test('classifyUrl: "media" requests are streams unless they are audio', () => {
+test('classifyUrl: "media" requests are streams; audio files are listed as audio (as vid-downloader does)', () => {
   assert.equal(bg.classifyUrl('https://cdn.example/get?id=42&sig=abcdef', 'video/mp4', 'media').kind, 'stream');
   assert.equal(bg.classifyUrl('https://cdn.example/get?id=42&sig=abcdef', '', 'media').kind, 'stream');
-  assert.equal(bg.classifyUrl('https://cdn.example/get?id=42&sig=abcdef', 'audio/mpeg', 'media'), null);
+  assert.equal(bg.classifyUrl('https://cdn.example/get?id=42&sig=abcdef', 'audio/mpeg', 'media').type, 'audio');
   assert.equal(bg.classifyUrl('https://cdn.example/get?id=42&sig=abcdef', '', 'xmlhttprequest'), null);
   assert.equal(bg.classifyUrl('blob:https://cdn.example/1234', '', 'media'), null);
   assert.equal(bg.getStreamType('https://cdn.example/get?id=42', 'video/mp4'), 'mp4');
@@ -492,4 +494,77 @@ test('split mode: the incognito instance keeps detected streams in storage.sessi
   const normal = await save(false);
   assert.deepEqual(normal.local.sort(), ['detectedStreams', 'detectedSubtitles']);
   assert.deepEqual(normal.session, []);
+});
+
+test('addMissingQuery: the master token is added to a child link that lacks it', () => {
+  assert.equal(shared.addMissingQuery('https://cdn/v/720.m3u8', 'https://cdn/master.m3u8?token=abc&exp=9'), 'https://cdn/v/720.m3u8?token=abc&exp=9');
+  assert.equal(shared.addMissingQuery('https://cdn/v/720.m3u8?token=own', 'https://cdn/master.m3u8?token=abc'), '');
+  assert.equal(shared.addMissingQuery('https://cdn/v/720.m3u8', 'https://cdn/master.m3u8'), '');
+  assert.equal(shared.addMissingQuery('https://cdn/v/720.m3u8', ''), '');
+});
+
+// ── detect.js (ported from vid-downloader) ───────────────────────────────────
+
+const rules = vm.runInContext('DetectRules', bg);
+
+test('classifyUrl: what the response says beats the extension skip list', () => {
+  assert.deepEqual({ ...bg.classifyUrl('https://cdn.example/get.php?id=7', 'application/vnd.apple.mpegURL', 'xmlhttprequest', {}) }, { kind: 'stream', type: 'm3u8' });
+  assert.deepEqual({ ...bg.classifyUrl('https://cdn.example/manifest.php', 'application/dash+xml', 'xmlhttprequest', {}) }, { kind: 'stream', type: 'mpd' });
+  assert.equal(bg.classifyUrl('https://cdn.example/a/seg-12.m4s', 'video/iso.segment', 'xmlhttprequest', {}), null);
+  assert.equal(bg.classifyUrl('https://cdn.example/a/init.mp4', 'video/mp4', 'xmlhttprequest', {}), null);
+  assert.equal(bg.classifyUrl('https://cdn.example/a/clip.mp4?range=0-100', 'video/mp4', 'media', {}).kind, 'stream', 'a media file with a range query is still a file');
+  assert.equal(bg.classifyUrl('https://cdn.example/stream?segment=4', 'video/mp4', 'xmlhttprequest', {}), null);
+});
+
+test('classifyUrl: small direct files are left out (minFileSizeKB), playlists never', () => {
+  assert.equal(bg.classifyUrl('https://cdn.example/preview.mp4', 'video/mp4', 'media', { effectiveSize: 50 * 1024 }), null);
+  assert.equal(bg.classifyUrl('https://cdn.example/movie.mp4', 'video/mp4', 'media', { effectiveSize: 50e6 }).type, 'mp4');
+  assert.equal(bg.classifyUrl('https://cdn.example/tiny.m3u8', '', 'xmlhttprequest', { effectiveSize: 300 }).type, 'm3u8');
+  assert.equal(bg.classifyUrl('https://cdn.example/movie.webm', 'video/webm', 'media', {}).type, 'video');
+});
+
+test('classifyUrl: generic answers and manifest-like names are sniffed (network only)', () => {
+  assert.equal(bg.classifyUrl('https://cdn.example/play/abc', 'application/octet-stream', 'xmlhttprequest', { method: 'GET' }).kind, 'sniff');
+  assert.equal(bg.classifyUrl('https://cdn.example/hls/abc/playlist.txt', 'text/plain', 'xmlhttprequest', { method: 'GET' }).kind, 'sniff');
+  assert.equal(bg.classifyUrl('https://cdn.example/hls/abc/playlist.txt', '', '', null), null, 'no sniffing for DOM sources');
+});
+
+test('DetectRules.sniff: playlists, manifests, subtitles and media by their first bytes', () => {
+  const enc = t => new TextEncoder().encode(t);
+  assert.equal(rules.sniff(enc('#EXTM3U\n#EXT-X-VERSION:3')).type, 'hls');
+  assert.equal(rules.sniff(enc('﻿<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011">')).type, 'dash');
+  assert.equal(rules.sniff(enc('WEBVTT\n\n00:00.000 --> 00:01.000\nHi')).ext, 'vtt');
+  assert.equal(rules.sniff(enc('1\r\n00:00:01,000 --> 00:00:02,000\r\nHi')).ext, 'srt');
+  assert.equal(rules.sniff(Uint8Array.from([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d])).ext, 'mp4');
+  assert.equal(rules.sniff(Uint8Array.from([0x1a, 0x45, 0xdf, 0xa3, 1, 0, 0, 0])).ext, 'webm');
+  // UTF-16 playlist with a byte order mark
+  const u16 = new Uint8Array(2 + 14); u16.set([0xff, 0xfe]); [...'#EXTM3U'].forEach((c, i) => { u16[2 + i * 2] = c.charCodeAt(0); });
+  assert.equal(rules.sniff(u16).type, 'hls');
+  assert.equal(rules.sniff(enc('<html><body>nope</body></html>')), null);
+});
+
+test('DetectRules: response metadata, URL normalisation, replayed headers, DRM', () => {
+  const m = rules.responseMeta([
+    { name: 'Content-Type', value: 'Video/MP4; charset=binary' }, { name: 'Content-Range', value: 'bytes 0-1/73400320' },
+    { name: 'Content-Disposition', value: 'attachment; filename="My%20Movie.mp4"' }, { name: 'Accept-Ranges', value: 'bytes' }
+  ]);
+  assert.equal(m.contentType, 'video/mp4');
+  assert.equal(m.effectiveSize, 73400320);
+  assert.equal(m.filename, 'My Movie.mp4');
+  assert.equal(m.supportsRanges, true);
+  assert.equal(rules.normalizeUrl('https://a/x.m3u8?utm_source=t&id=1&_HLS_msn=4#t'), 'https://a/x.m3u8?id=1');
+  const h = [{ name: 'Authorization', value: 'Bearer x' }, { name: 'X-Playback-Session-Id', value: 's1' }, { name: 'X-Requested-With', value: 'XMLHttpRequest' }, { name: 'Referer', value: 'r' }, { name: 'Sec-Fetch-Mode', value: 'cors' }];
+  assert.deepEqual({ ...rules.extraHeaders(h) }, { 'x-requested-with': 'XMLHttpRequest' });
+  assert.deepEqual({ ...rules.extraHeaders(h, { credentials: true }) }, { authorization: 'Bearer x', 'x-playback-session-id': 's1', 'x-requested-with': 'XMLHttpRequest' });
+  const fp = rules.hlsEncryption('#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://k",KEYFORMAT="com.apple.streamingkeydelivery"');
+  assert.equal(fp.isDrm, true);
+  const aes = rules.hlsEncryption('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="k.bin"', 'https://cdn/a/x.m3u8');
+  assert.deepEqual([aes.isEncrypted, aes.isDrm, aes.encryptionType, aes.keyUrl], [true, false, 'aes-128', 'https://cdn/a/k.bin']);
+  assert.equal(rules.mpdProtection('<MPD><ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"/></MPD>').encryptionType, 'widevine');
+  assert.equal(rules.mpdProtection('<MPD></MPD>').isEncrypted, false);
+});
+
+test("playerHeaderRuleHeaders: the page's other request headers are replayed too", () => {
+  const hs = bg.playerHeaderRuleHeaders({ referer: 'https://p/', origin: 'https://p', extra: { 'x-requested-with': 'XMLHttpRequest', 'bad name': 'x' } });
+  assert.deepEqual([...hs.map(h => h.header)], ['Referer', 'Origin', 'x-requested-with']);
 });

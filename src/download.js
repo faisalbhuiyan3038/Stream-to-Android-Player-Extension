@@ -9,6 +9,7 @@ import { openStore, removeUnusedStores, IdbStore, FileStore } from './segment-st
 import { segmentKey, parseRange } from './stream-cache.mjs';
 import { loadFolderPref, saveFolderPref, usableFolder } from './folder-pref.mjs';
 import { registerCacheScheme } from './cache-shaka.mjs';
+import { saveBlob, showDownload, canTrackDownloads } from './save-file.mjs';
 
 const $ = id => document.getElementById(id);
 const url = getVideoUrl(window.location);
@@ -56,6 +57,10 @@ async function cachedFetch(u, init = {}) {
     try {
       const blob = await cacheStore.get(segmentKey(u, start, end));
       state.fromCache++;
+      // exactly the asked range: say so (a 200 to a Range request reads as "Range ignored")
+      if (start > 0 || end != null) {
+        return new Response(blob, { status: 206, headers: { 'Content-Range': `bytes ${start}-${start + blob.size - 1}/*` } });
+      }
       return new Response(blob, { status: 200 });
     } catch { /* not in the cache */ }
   }
@@ -212,26 +217,32 @@ async function storeForStart() {
   }
 }
 
+// Saved straight to the download folder through the downloads API (no "Save as" dialog unless
+// the setting "Ask where to save" is on); src/save-file.mjs falls back to an <a download> link.
+let pageSettings = {};
 function downloadBlob(name, blob) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+  return saveBlob(blob, name, { ask: !!pageSettings.askWhereToSave });
 }
 
-function save(result, name) {
-  const blob = result.blob;
-  const href = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = href;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+async function save(result, name) {
+  state.name = name;
+  const saved = await saveBlob(result.blob, name, { ask: !!pageSettings.askWhereToSave });
+  state.downloadId = saved.id;
+  state.saveState = saved.id == null ? 'link' : 'saving';
+  saved.done.then((r) => {
+    if (saved.id == null) return;
+    state.saveState = r.state;
+    state.savedFile = r.filename || '';
+    if (r.state === 'complete') {
+      $('show-file').hidden = false;
+      $('show-file').onclick = () => showDownload(saved.id);
+    } else if (r.state === 'interrupted') {
+      // the segments are still here: Save again writes it once more
+      setStatus(`Saving ${name} broke off${r.error ? ` (${r.error})` : ''}. Tap Save again to try once more.`, 'error');
+    }
+  });
   // keep the blob for "Save again"; it is released when the tab closes
-  return href;
+  return saved.href;
 }
 
 // ─── subtitles ───────────────────────────────────────────────────────────────
@@ -328,6 +339,7 @@ async function main() {
   $('source').textContent = url;
   setupFolderOption();
   const settings = await readSettings();
+  pageSettings = settings;
   const parallel = bufferingSettings(settings, { mobile }).parallel;
   let controller = null;
 
@@ -496,6 +508,10 @@ async function main() {
         store,
         shaka, manifest, parallel, signal: controller.signal, fetchFn: cachedFetch, cachedBlob,
         keep: partial && cacheStore ? (u, r) => cachedKeys.has(segmentKey(u, r.start, r.end)) : null,
+        // expired links: read the playlist again (a second Shaka instance, its links fresh)
+        refresh: partial ? null : () => reloadManifest(),
+        masterUrl: url,
+        onMissing: askAboutMissing,
         choice: {
           videoId: info.videos.length ? Number(quality.value) : null,
           audioId: info.audios.length ? Number(audioSel.value) : null
@@ -512,6 +528,8 @@ async function main() {
         }
       });
       player.destroy().catch(() => {});
+      for (const p of reloaded.splice(0)) p.destroy().catch(() => {});
+      if (result.missing) state.missing = result.missing;
       setStatus('Putting the MP4 together…');
       await finish(result, $('name').value, 'video/mp4', text, $('subs-files').checked);
     } catch (e) {
@@ -521,6 +539,35 @@ async function main() {
     }
   };
   $('cancel').onclick = () => controller && controller.abort();
+}
+
+// Pieces that failed after every retry: Retry them, or save without that stretch (left out of
+// every track so sound and picture stay together).
+function askAboutMissing({ count, total, seconds, error }) {
+  state.state = 'missing';
+  state.missingAsked = { count, total, seconds };
+  $('missing-text').textContent = `${count} of ${total} pieces could not be loaded (about ${clock(Math.max(1, seconds))} of the video${error && error.status ? `, HTTP ${error.status}` : ''}).`;
+  $('missing').hidden = false;
+  return new Promise((resolve) => {
+    const answer = (a) => { $('missing').hidden = true; state.state = 'downloading'; resolve(a); };
+    $('missing-retry').onclick = () => answer('retry');
+    $('missing-save').onclick = () => answer('save');
+    $('cancel').addEventListener('click', () => answer('cancel'), { once: true });
+  });
+}
+
+// The manifest read again by a new Shaka instance (fresh signed links). Kept until the download
+// ends: Shaka loads segment lists lazily through it.
+const reloaded = [];
+async function reloadManifest() {
+  const p = new shaka.Player();
+  reloaded.push(p);
+  const v = document.createElement('video');
+  v.muted = true;
+  await p.attach(v);
+  p.configure({ streaming: { bufferingGoal: 1, rebufferingGoal: 0 } });
+  await p.load(url);
+  return p.getManifest();
 }
 
 async function finish(result, name, type, subtitles = [], srtFiles = false) {
@@ -539,7 +586,7 @@ async function finish(result, name, type, subtitles = [], srtFiles = false) {
     if (srtFiles && subtitles.length) await saveSrtFiles(subtitles, fileName, result.zero || 0, (n, b) => writeToFolder(folder.dir, n, b));
     await folder.store.destroy(); // the parts; the file is complete on disk
   } else {
-    save(result, fileName, type);
+    await save(result, fileName, type);
     if (srtFiles && subtitles.length) saveSrtFiles(subtitles, fileName, result.zero || 0);
   }
   Object.assign(state, { state: 'done', size: result.size, duration: result.duration || 0, tracks: result.tracks || [], name: fileName, peakHeld: result.peakHeld, storage: result.storage, stored: result.stored });
@@ -551,7 +598,7 @@ async function finish(result, name, type, subtitles = [], srtFiles = false) {
     srtFiles && subtitles.length ? `${subtitles.length} .srt file${subtitles.length > 1 ? 's' : ''}` : '',
     state.subtitleErrors.length ? `skipped ${state.subtitleErrors.join('; ')}` : ''
   ].filter(Boolean).join(' · ');
-  setStatus(`Saved ${fileName} to ${folder ? 'the folder you chose' : 'your downloads'} (${mb(result.size)}${result.duration ? `, ${clock(result.duration)}` : ''}).${subNote ? ` Subtitles: ${subNote}.` : ''}`, 'done');
+  setStatus(`Saved ${fileName} to ${folder ? 'the folder you chose' : pageSettings.askWhereToSave && canTrackDownloads() ? 'the place you choose' : 'your downloads'} (${mb(result.size)}${result.duration ? `, ${clock(result.duration)}` : ''}).${subNote ? ` Subtitles: ${subNote}.` : ''}${result.missing ? ` ${result.missing.count} piece${result.missing.count > 1 ? 's' : ''} left out (about ${clock(Math.max(1, result.missing.seconds))}).` : ''}`, result.missing ? 'warning' : 'done');
   $('warning').hidden = true;
   // a folder save is complete on disk and its parts are gone: nothing to save again from
   if (!folder) armSaveAgain(() => { save(result, fileName, type); state.saves++; }, result.size);

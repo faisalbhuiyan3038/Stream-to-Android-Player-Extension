@@ -19,6 +19,7 @@
       <button class="tab" role="tab" id="tab-streams" data-tab="streams" aria-selected="true" aria-controls="panel-streams">Streams</button>
       <button class="tab" role="tab" id="tab-audio" data-tab="audio" aria-selected="false" aria-controls="panel-audio" tabindex="-1">Audio</button>
       <button class="tab" role="tab" id="tab-player" data-tab="player" aria-selected="false" aria-controls="panel-player" tabindex="-1">Player</button>
+      <button class="tab" role="tab" id="tab-download" data-tab="download" aria-selected="false" aria-controls="panel-download" tabindex="-1">Download</button>
       <button class="tab" role="tab" id="tab-menu" data-tab="menu" aria-selected="false" aria-controls="panel-menu" tabindex="-1">Button</button>
       <button class="tab desktop-only" role="tab" id="tab-external" data-tab="external" aria-selected="false" aria-controls="panel-external" tabindex="-1">External</button>
       <button class="tab" role="tab" id="tab-filters" data-tab="filters" aria-selected="false" aria-controls="panel-filters" tabindex="-1">Filters</button>
@@ -198,6 +199,20 @@
     </section>
 
     <!-- ── Button: the floating button and its menu on pages ─────────────── -->
+    <!-- ── Download: the built-in downloader page ─────────────────────── -->
+    <section class="tab-panel" id="panel-download" role="tabpanel" aria-labelledby="tab-download" data-panel="download" hidden>
+      <div class="setting-row">
+        <div class="setting-label">
+          <span class="setting-title">Ask where to save</span>
+          <span class="setting-desc">Off: a finished download goes straight into the browser's download folder, even when the browser is set to ask</span>
+        </div>
+        <label class="toggle">
+          <input type="checkbox" id="toggle-ask-save">
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+    </section>
+
     <section class="tab-panel" id="panel-menu" role="tabpanel" aria-labelledby="tab-menu" data-panel="menu" hidden>
       <div class="setting-row column desktop-only">
         <div class="setting-label">

@@ -429,8 +429,34 @@
     return { url: stream.url, height: variant.height || 0, bandwidth: variant.bandwidth || 0 };
   }
 
+  // `url` with the query parameters of `from` it lacks: CDNs that put the access token only on
+  // the master playlist's address and expect it on every child (vid-downloader bg:4297 Co(),
+  // bg:438 dn()). '' when nothing would change. Same rule as addMissingQuery in src/downloader.mjs.
+  function addMissingQuery(url, from) {
+    if (!from) return '';
+    try {
+      const u = new URL(url);
+      const f = new URL(from);
+      let added = false;
+      for (const [k, v] of f.searchParams) {
+        if (!u.searchParams.has(k)) { u.searchParams.append(k, v); added = true; }
+      }
+      return added ? u.href : '';
+    } catch {
+      return '';
+    }
+  }
+
+  // 73400320 → "70 MB"
+  function formatSize(bytes) {
+    const n = Number(bytes) || 0;
+    if (n >= 1073741824) return `${(n / 1073741824).toFixed(1)} GB`;
+    if (n >= 1048576) return `${Math.round(n / 1048576)} MB`;
+    return `${Math.max(1, Math.round(n / 1024))} KB`;
+  }
+
   root.StreamShared = {
-    ANDROID_PLAYERS, formatDuration, buildAndroidIntent, launchAndroidIntent, shareToAndroid, resolveActionUrl,
+    ANDROID_PLAYERS, formatDuration, formatSize, buildAndroidIntent, launchAndroidIntent, shareToAndroid, resolveActionUrl, addMissingQuery,
     parseDomainRule, matchesDomainRule, matchesDomainList, validateDomainList,
     parseCustomPatterns, compileCustomPatterns, matchCustomPattern,
     cleanPageTitle, levenshtein,

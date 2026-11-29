@@ -94,6 +94,21 @@ function updateMenu() {
       badges.appendChild(durationBadge);
     }
 
+    // size of a direct file; DRM / encryption found when the playlist was read (detect.js)
+    if (stream.size && !stream.duration) {
+      const sizeBadge = document.createElement('span');
+      sizeBadge.className = 'duration-badge';
+      sizeBadge.textContent = StreamShared.formatSize(stream.size);
+      badges.appendChild(sizeBadge);
+    }
+    if (stream.drm || stream.encryption) {
+      const lockBadge = document.createElement('span');
+      lockBadge.className = 'drm-badge';
+      lockBadge.textContent = stream.drm ? 'DRM' : 'AES';
+      lockBadge.title = stream.drm ? `Protected (${stream.encryption || 'DRM'}): cannot be downloaded or played here` : `Encrypted (${stream.encryption}); the built-in player and downloader decrypt it`;
+      badges.appendChild(lockBadge);
+    }
+
     if (pageSubtitles.length > 0) {
       const subBadge = document.createElement('span');
       subBadge.className = 'sub-badge';
@@ -221,6 +236,9 @@ function updateMenu() {
       .sub-badge {
         background: #9C27B0 !important;
       }
+      .drm-badge {
+        background: #c62828 !important;
+      }
       .v-quality {
         background: rgba(255,255,255,0.12) !important;
         color: white !important;
@@ -268,7 +286,7 @@ function updateMenu() {
         .stream-name { font-size: 15px !important; }
         .v-handler-btn { min-width: 44px !important; min-height: 44px !important; font-size: 22px !important; }
         .v-quality { font-size: 14px !important; padding: 4px 6px !important; min-height: 40px !important; min-width: 64px !important; }
-        .quality-badge, .duration-badge, .sub-badge { font-size: 12px !important; }
+        .quality-badge, .duration-badge, .sub-badge, .drm-badge { font-size: 12px !important; }
       }
     `;
     document.head.appendChild(styles);

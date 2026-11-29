@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const FILES = ['background.js', 'content.js', 'shared.js', 'popup.html', 'popup.css', 'popup.js', 'styles.css',
+const FILES = ['background.js', 'content.js', 'shared.js', 'detect.js', 'popup.html', 'popup.css', 'popup.js', 'styles.css',
   'player.html', 'player.bundle.css', 'player.bundle.js', 'player-shaka.html', 'player-shaka.bundle.js',
   'player-shaka.bundle.css', 'player-art.html', 'player-art.bundle.js', 'player-common.css', 'download.html', 'download.css', 'download.bundle.js', 'timer-worker.js', 'audio-worklet.bundle.js', 'web-audio.bundle.js', 'audio-ui.css',
   'popup-audio.bundle.js', 'offscreen.html', 'offscreen-audio.bundle.js'];

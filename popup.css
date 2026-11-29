@@ -381,6 +381,7 @@ body:not(.is-desktop) .desktop-only { display: none !important; }
 .badge.quality { background: #4CAF50; }
 .badge.duration { background: #2196F3; }
 .badge.subs { background: #9C27B0; }
+.badge.drm { background: #c62828; }
 
 .stream-row-meta select {
   background: rgba(255,255,255,0.1);

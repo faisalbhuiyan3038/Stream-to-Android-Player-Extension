@@ -33,7 +33,8 @@ const defaults = {
   bufferAheadSeconds: 0,
   cacheWholeVideo: true,
   cacheLimitGB: 0,
-  downloadMethod: 'browser'
+  downloadMethod: 'browser',
+  askWhereToSave: false
 };
 
 let currentDomain = '';
@@ -93,6 +94,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('button-visibility').value = settings.buttonVisibility;
   document.getElementById('button-visibility').addEventListener('change', e => saveSettings({ buttonVisibility: e.target.value }));
   await initButtonPositionControls();
+
+  document.getElementById('toggle-ask-save').checked = !!settings.askWhereToSave;
+  document.getElementById('toggle-ask-save').addEventListener('change', e => saveSettings({ askWhereToSave: e.target.checked }));
 
   if (platform === 'android') {
     document.getElementById('android-player').value = settings.androidPlayer;
@@ -188,6 +192,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('toggle-copy-icon').addEventListener('change', e => saveSettings({ showCopyIcon: e.target.checked }));
     document.getElementById('toggle-play-icon').addEventListener('change', e => saveSettings({ showPlayIcon: e.target.checked }));
     document.getElementById('toggle-download-icon').addEventListener('change', e => saveSettings({ showDownloadIcon: e.target.checked }));
+
     document.getElementById('download-method').value = settings.downloadMethod || 'browser';
     document.getElementById('download-method').addEventListener('change', e => saveSettings({ downloadMethod: e.target.value }));
     document.getElementById('toggle-forward-cookies').addEventListener('change', e => saveSettings({ forwardCookies: e.target.checked }));
@@ -429,6 +434,8 @@ async function renderStreamList(tabId, settings, platform) {
     };
     if (stream.quality) addBadge('quality', stream.quality);
     if (stream.duration) addBadge('duration', StreamShared.formatDuration(stream.duration));
+    if (stream.size && !stream.duration) addBadge('duration', StreamShared.formatSize(stream.size));
+    if (stream.drm || stream.encryption) addBadge('drm', stream.drm ? 'DRM' : 'AES');
     if (subtitles.length) addBadge('subs', `CC ${subtitles.length}`);
     if (stream.variants && stream.variants.length > 1) {
       const select = document.createElement('select');

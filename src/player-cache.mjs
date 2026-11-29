@@ -1,5 +1,6 @@
 // What both player pages do with the whole-video cache (src/stream-cache.mjs) besides feeding
 // it to their engine: plain files as byte ranges, and "Save" once everything is in.
+import { saveBlob } from './save-file.mjs';
 import { planFile } from './stream-cache.mjs';
 import { safeFileName } from './downloader.mjs';
 
@@ -57,13 +58,9 @@ export async function saveFileFromCache(cache, plan, { url, title }) {
   const path = url.split(/[?#]/)[0];
   const ext = (path.match(/\.(mp4|m4v|webm|mkv|mov|ts|mp3|m4a)$/i) || [, 'mp4'])[1].toLowerCase();
   const fallback = decodeURIComponent(path.split('/').pop().replace(/\.[^.]+$/, '') || 'video');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = safeFileName(title || fallback, ext);
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  return a.download;
+  const name = safeFileName(title || fallback, ext);
+  await saveBlob(blob, name); // straight into the download folder (src/save-file.mjs)
+  return name;
 }
 
 // Save, from the badge, at any time (FastStream's Save works before the download is complete too):
