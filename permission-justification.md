@@ -69,6 +69,7 @@ Data categories to tick: "Web history" and "Website content" (handled locally on
 NOTE FOR REVIEWERS (version 1.9)
 ==================================================
 From version 2.0:
+Content security policy for extension pages adds 'wasm-unsafe-eval': the download page runs ffmpeg compiled to WebAssembly (vendor/engine-b/libav, packaged with the extension; no remote code) in a worker to convert streams the JavaScript downloader cannot. New content scripts (sites/*.js) read stream addresses from the pages of a few video sites (Facebook/Instagram, Bilibili, Vimeo, iQIYI) and are injected only there; their page-world helpers are web-accessible to those sites only.
 The "downloads" permission is requested again, now with call sites (src/save-file.mjs saveBlob/showDownload, background.js onDeterminingFilename): users asked for finished downloads to go straight into the download folder without a save dialog, which a plain download link cannot do.
 
 From version 1.9:
