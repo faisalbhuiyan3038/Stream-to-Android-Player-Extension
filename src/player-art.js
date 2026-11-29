@@ -13,8 +13,8 @@ import { attachPlaybackMemory, lockOrientationOnFullscreen, makeToast, createMem
 import { SegmentPrefetcher, bufferingSettings } from './prefetch.mjs';
 import { createPrefetchLoader } from './hls-prefetch.mjs';
 import { openPlayerCache } from './stream-cache.mjs';
-import { createCacheLoader, hlsPlan, pickLevelIndex, desiredHeight } from './cache-hls.mjs';
-import { registerCacheScheme, shakaPlan, pickVariant } from './cache-shaka.mjs';
+import { createCacheLoader, createUnwrapLoader, hlsPlan, pickLevelIndex, desiredHeight } from './cache-hls.mjs';
+import { registerCacheScheme, registerUnwrapFilter, shakaPlan, pickVariant } from './cache-shaka.mjs';
 import { createSaveControl, throttle } from './cache-ui.mjs';
 import { startFileCache, onComplete, saveCached, attachSaver } from './player-cache.mjs';
 import { createAudioFx, needsCrossOriginAttr } from './audio-fx.mjs';
@@ -261,8 +261,9 @@ async function main() {
           return;
         }
         const config = { ...depth };
-        if (cache) config.fLoader = createCacheLoader(Hls.DefaultConfig.loader, () => cache);
-        else if (prefetcher) config.fLoader = createPrefetchLoader(Hls.DefaultConfig.loader, () => player.hls, prefetcher, { aheadSeconds: buffering.bufferAhead });
+        if (cache) config.fLoader = createCacheLoader(createUnwrapLoader(Hls.DefaultConfig.loader), () => cache);
+        else if (prefetcher) config.fLoader = createPrefetchLoader(createUnwrapLoader(Hls.DefaultConfig.loader), () => player.hls, prefetcher, { aheadSeconds: buffering.bufferAhead });
+        else config.fLoader = createUnwrapLoader(Hls.DefaultConfig.loader);
         const hls = new Hls(config);
         player.hls = hls;
         window._hls = hls;
@@ -300,6 +301,7 @@ async function main() {
         if (player.mpd) await player.mpd.destroy();
         shaka.polyfill.installAll();
         const sp = new shaka.Player();
+        registerUnwrapFilter(shaka, sp);
         player.mpd = sp;
         window._shakaPlayer = sp;
         await sp.attach(video);

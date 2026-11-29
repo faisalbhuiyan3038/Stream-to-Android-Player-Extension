@@ -10,7 +10,7 @@ import { attachPlaybackMemory, lockOrientationOnFullscreen, makeToast, createMem
 import { SegmentPrefetcher, bufferingSettings } from './prefetch.mjs';
 import { createPrefetchLoader } from './hls-prefetch.mjs';
 import { openPlayerCache } from './stream-cache.mjs';
-import { createCacheLoader, hlsPlan, pickLevelIndex, desiredHeight } from './cache-hls.mjs';
+import { createCacheLoader, createUnwrapLoader, hlsPlan, pickLevelIndex, desiredHeight } from './cache-hls.mjs';
 import { createSaveControl, throttle } from './cache-ui.mjs';
 import { startFileCache, onComplete, saveCached, attachSaver } from './player-cache.mjs';
 import { createAudioFx } from './audio-fx.mjs';
@@ -154,14 +154,16 @@ async function start() {
         backBufferLength: 30
       };
       if (cache) {
-        provider.config = { fLoader: createCacheLoader(Hls.DefaultConfig.loader, () => cache), ...depth };
+        provider.config = { fLoader: createCacheLoader(createUnwrapLoader(Hls.DefaultConfig.loader), () => cache), ...depth };
         provider.onInstance(attachCache);
       } else if (prefetcher) {
         // "Faster buffering": parallel fragment downloads + a deeper buffer
         provider.config = {
-          fLoader: createPrefetchLoader(Hls.DefaultConfig.loader, () => hlsProvider && hlsProvider.instance, prefetcher, { aheadSeconds: buffering.bufferAhead }),
+          fLoader: createPrefetchLoader(createUnwrapLoader(Hls.DefaultConfig.loader), () => hlsProvider && hlsProvider.instance, prefetcher, { aheadSeconds: buffering.bufferAhead }),
           ...depth
         };
+      } else {
+        provider.config = { fLoader: createUnwrapLoader(Hls.DefaultConfig.loader) };
       }
       // Without the cache: start at the quality picked in the stream list, if any
       if (!cache && pageHeight) {

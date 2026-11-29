@@ -1,3 +1,4 @@
+import { unwrapSegment } from './segment-fix.mjs';
 // hls.js glue for the whole-video cache (src/stream-cache.mjs): a fragment loader that serves
 // fragments (and init segments) from the cache, and the plan = every fragment of the playing
 // level and audio rendition.
@@ -47,6 +48,28 @@ export function desiredHeight(preferred = 0) {
   if (preferred > 0) return preferred;
   const h = (globalThis.innerHeight || 720) * (globalThis.devicePixelRatio || 1) * 1.1;
   return Math.max(360, Math.round(h));
+}
+
+// Segments some hosts disguise (an image header before the MPEG-TS, or XOR 0xFF) are put
+// right before hls.js sees them (src/segment-fix.mjs; vid-downloader's skip_png_bytes / XOR fix)
+export function createUnwrapLoader(BaseLoader) {
+  return class UnwrapLoader extends BaseLoader {
+    load(context, config, callbacks) {
+      if (!context.frag || context.responseType !== 'arraybuffer') return super.load(context, config, callbacks);
+      return super.load(context, config, {
+        ...callbacks,
+        onSuccess: (response, stats, ctx, details) => {
+          if (response && response.data instanceof ArrayBuffer) {
+            const fixed = unwrapSegment(new Uint8Array(response.data));
+            if (fixed.byteLength !== response.data.byteLength || fixed[0] !== new Uint8Array(response.data)[0]) {
+              response = { ...response, data: fixed.buffer.slice(fixed.byteOffset, fixed.byteOffset + fixed.byteLength) };
+            }
+          }
+          callbacks.onSuccess(response, stats, ctx, details);
+        }
+      });
+    }
+  };
 }
 
 export function createCacheLoader(BaseLoader, getCache) {

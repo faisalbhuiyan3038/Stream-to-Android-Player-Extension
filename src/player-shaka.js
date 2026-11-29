@@ -7,7 +7,7 @@ import { getVideoUrl, getSubtitleList, getTitle, getPreferredHeight, getInlineId
 import { attachPlaybackMemory, createMemory, closestHeight, makeToast } from './player-memory.mjs';
 import { bufferingSettings } from './prefetch.mjs';
 import { openPlayerCache } from './stream-cache.mjs';
-import { registerCacheScheme, shakaPlan, pickVariant } from './cache-shaka.mjs';
+import { registerCacheScheme, registerUnwrapFilter, shakaPlan, pickVariant } from './cache-shaka.mjs';
 import { desiredHeight } from './cache-hls.mjs';
 import { createSaveControl, throttle } from './cache-ui.mjs';
 import { startFileCache, onComplete, saveCached, attachSaver } from './player-cache.mjs';
@@ -164,6 +164,7 @@ async function init() {
   attachAudioKeys(audio);
 
   const player = new shaka.Player();
+  registerUnwrapFilter(shaka, player); // disguised segments (src/segment-fix.mjs)
   // The overlay first: it gives the player its video container, and only with one does Shaka
   // draw subtitles itself (UITextDisplayer). Attached before that, HLS/DASH subtitles were left
   // to the browser's native cues, which Firefox draws tiny (~10 px) where Chrome uses ~5% of

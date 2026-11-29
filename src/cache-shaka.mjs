@@ -1,3 +1,4 @@
+import { unwrapSegment } from './segment-fix.mjs';
 // Shaka glue for the whole-video cache (src/stream-cache.mjs): a networking scheme for http(s)
 // that serves media segments from the cache (everything else goes to Shaka's own fetch plugin),
 // and the plan = every segment of the playing variant's video and audio streams.
@@ -84,4 +85,16 @@ export function pickVariant(variants, height) {
   const heights = [...new Set(list.map(v => v.height))];
   const h = heights.reduce((best, x) => Math.abs(x - height) < Math.abs(best - height) ? x : best, heights[0]);
   return list.filter(v => v.height === h).sort((a, b) => b.bandwidth - a.bandwidth)[0];
+}
+
+// Shaka: disguised segments put right (src/segment-fix.mjs), for players and previews
+export function registerUnwrapFilter(shaka, player) {
+  const ne = player && player.getNetworkingEngine && player.getNetworkingEngine();
+  if (!ne) return;
+  ne.registerResponseFilter((type, response) => {
+    if (type !== shaka.net.NetworkingEngine.RequestType.SEGMENT || !response || !response.data) return;
+    const bytes = response.data instanceof ArrayBuffer ? new Uint8Array(response.data) : new Uint8Array(response.data.buffer, response.data.byteOffset, response.data.byteLength);
+    const fixed = unwrapSegment(bytes);
+    if (fixed !== bytes) response.data = fixed.slice().buffer;
+  });
 }

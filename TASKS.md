@@ -126,7 +126,7 @@
 - [~] 5.6 (Audio only done (engine B, `audioContainerPreference`); subtitles-only and iQIYI XML → VTT still to do) **Extract actions.** Extract audio (best/copy, mp3 via lame, m4a via aac; `audioContainerPreference`), extract subtitles and subtitle conversion (iQIYI XML → VTT).
 
 ### Phase 6: Streaming adaptation (players stay this extension's)
-- [ ] 6.1 **The players and the player cache honour Phase 4 data**: inline manifests, custom keys, byte transforms, query propagation and live-edge refresh.
+- [~] 6.1 (inline manifests, keys (data: URIs), master tokens and disguised segments (hls.js `createUnwrapLoader`, Shaka `registerUnwrapFilter`) done; live-edge refresh in players not yet) **The players and the player cache honour Phase 4 data**: inline manifests, custom keys, byte transforms, query propagation and live-edge refresh.
   - hls.js gets a `pLoader`/`fLoader` and a key loader.
   - Shaka gets the scheme plugin plus request and response filters.
 - [ ] 6.2 **Ported sites play in all three players.** Each site handler gets a fixture-based test.
