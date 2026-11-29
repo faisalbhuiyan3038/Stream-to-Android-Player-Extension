@@ -34,10 +34,13 @@ const EXPORTS = {
   Tu: 'isReelyKey', kn: 'fetchHexKey', Cu: 'muchohentaiKey', Au: 'reelyKey', $u: 'av01AppendQuery',
   To: 'tabScopedKey', Dt: 'cachedData', En: 'cachedValue', Uu: 'codedamnKey', Nu: 'boomstreamKey', Lt: 'resolveKey',
   Rf: 'rememberBody', sa: 'takeBody', aa: 'forgetBody', ca: 'forgetBodyB', Cs: 'codedamnRequest', Ob: 'mp4Proxy', iy: 'boomstreamCacheKey',
-  P: 'fetchLikePage', gd: 'isAbyssFrame', Ps: 'keepsManifestText'
+  P: 'fetchLikePage', gd: 'isAbyssFrame', Ps: 'keepsManifestText',
+  // Engine B (ffmpeg wasm) jobs: the download request, its output plan and the worker job
+  zf: 'downloadRequest', cd: 'outputPlan', mw: 'wasmJob', Ge: 'engineFor', eo: 'containerFor', yt: 'codecFamily'
 };
 // Tied to vid-downloader's own state: supplied by this extension (MvdGlue)
-const GLUE = ['Zn', 'hn', 'Is', 'ut'];
+// Q: its media store, A: its settings, V: its i18n messages, G/U: its media-operation bookkeeping
+const GLUE = ['Zn', 'hn', 'Is', 'ut', 'Q', 'A', 'V', 'G', 'U'];
 
 const decl = new Map();
 const add = (name, node) => { if (!decl.has(name)) decl.set(name, new Set()); decl.get(name).add(node); };
@@ -81,6 +84,11 @@ const Zn = (...a) => root.MvdGlue.Zn(...a);
 const hn = (...a) => root.MvdGlue.hn(...a);
 const Is = (...a) => root.MvdGlue.Is(...a);
 const ut = (...a) => root.MvdGlue.ut(...a);
+const Q = (...a) => root.MvdGlue.Q(...a);
+const A = { get: k => root.MvdGlue.setting(k) };
+const V = (...a) => root.MvdGlue.V(...a);
+const G = () => false;
+const U = () => {};
 ${body}
 root.MvdCore = { ${Object.entries(EXPORTS).map(([k, v]) => `${v}: ${k}`).join(', ')} };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -10,25 +10,37 @@ const Zn = (...a) => root.MvdGlue.Zn(...a);
 const hn = (...a) => root.MvdGlue.hn(...a);
 const Is = (...a) => root.MvdGlue.Is(...a);
 const ut = (...a) => root.MvdGlue.ut(...a);
+const Q = (...a) => root.MvdGlue.Q(...a);
+const A = { get: k => root.MvdGlue.setting(k) };
+const V = (...a) => root.MvdGlue.V(...a);
+const G = () => false;
+const U = () => {};
 var Br = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEt8Yvv1x0J+6NFB14fwrDKwr3sDVfm9WIYBKcv4xo3/5fghkvoJkO2tl8hu4pTK+mR/Gu1GQ83VvHltHG9CPXow==", ec = ["4320p", "2160p", "1440p", "1080p", "720p", "540p", "480p", "360p", "240p", "144p"], tc = [["144p", 256, 144], ["240p", 426, 240], ["360p", 640, 360], ["480p", 854, 480], ["540p", 960, 540], ["720p", 1280, 720], ["1080p", 1920, 1080], ["1440p", 2560, 1440], ["2160p", 3840, 2160], ["4320p", 7680, 4320]], fi = ["hls", "dash", "direct", "subs", "unknown"], Hr = [...fi, "total"], Kn = ["hls", "dash", "video", "audio", "subs"], nc = ["download", "extract-audio", "extract-subs"], rc = ["off", "image", "video"], Qp = "image", tt = Object.freeze({ COAPP: "coapp", WASM: "wasm", BROWSER: "browser" }), et = { VIDEO: ["mp4", "webm", "ts", "ogg", "mov", "avi", "mkv", "flv", "3gp", "wmv", "m4v"], AUDIO: ["m4a", "mp3", "wav", "flac", "aac", "ogg", "oga", "opus", "mka"], SUBTITLE: ["vtt", "webvtt", "srt", "ssa", "ass", "ttml", "sub", "smi", "rt", "mpl", "pjs", "jss", "stl"] }, _t = ["mp4", "mov", "m4v"], zr = { VIDEO: ["h264", "hevc", "vp8", "vp9", "av1"], AUDIO: ["mp4a", "aac", "ac-3", "ec-3", "ac-4", "opus", "vorbis", "flac", "mp3", "dtsc"], SUBTITLE: ["stpp", "wvtt", "subrip"] }, sn = { mp4: { video: ["h264", "hevc", "av1", "vp9"], audio: ["aac", "mp3", "opus", "ac-3", "ec-3"] }, webm: { video: ["vp8", "vp9", "av1"], audio: ["opus", "vorbis"] } }, xe = { avc1: "mp4", avc3: "mp4", h264: "mp4", hvc1: "mp4", hev1: "mp4", hevc: "mp4", h265: "mp4", vp8: "webm", vp9: "webm", vp09: "webm", vp80: "webm", av01: "mp4", av1: "mp4", mp4a: "m4a", aac: "m4a", mp3: "mp3", "ac-3": "m4a", opus: "ogg", vorbis: "ogg", flac: "flac", "ec-3": "mp4", eac3: "mp4", "ac-4": "m4a", dtsc: "m4a", webvtt: "vtt", wvtt: "vtt", subrip: "srt", srt: "srt", mov_text: "srt", ass: "ass", ssa: "ass", ttml: "ttml", stpp: "ttml", sami: "smi", realtext: "rt", microdvd: "sub", subviewer: "sub", subviewer1: "sub", mpl2: "mpl", pjs: "pjs", vplayer: "txt", text: "txt", jacosub: "jss", stl: "stl" }, oc = { vtt: "webvtt", srt: "subrip" }, jn = { "video/mp4": "mp4", "video/webm": "webm", "video/x-matroska": "mkv", "video/mkv": "mkv", "video/ogg": "ogg", "video/quicktime": "mov", "audio/mp4": "m4a", "audio/aac": "m4a", "audio/x-aac": "m4a", "audio/webm": "webm", "audio/opus": "ogg", "audio/ogg": "ogg", "audio/vorbis": "ogg", "audio/x-matroska": "mka", "audio/mka": "mka", "audio/flac": "flac", "audio/mpeg": "mp3", "audio/wav": "wav", "audio/x-wav": "wav", "text/vtt": "vtt", "text/webvtt": "vtt", "application/x-webvtt": "vtt", "application/x-subrip": "srt", "text/srt": "srt", "text/plain": "srt", "application/ttml+xml": "ttml", "application/ttaf+xml": "ttml" }, Ft = [{ code: "en", label: "English", tokens: ["en", "eng", "english"] }, { code: "ru", label: "Russian", tokens: ["ru", "rus", "russian"] }, { code: "fr", label: "French", tokens: ["fr", "fra", "fre", "french"] }, { code: "de", label: "German", tokens: ["de", "deu", "ger", "german"] }, { code: "es", label: "Spanish", tokens: ["es", "sp", "spa", "spanish"] }, { code: "it", label: "Italian", tokens: ["it", "ita", "italian"] }, { code: "pt", label: "Portuguese", tokens: ["pt", "por", "portuguese"] }, { code: "nl", label: "Dutch", tokens: ["nl", "nld", "dut", "dutch"] }, { code: "pl", label: "Polish", tokens: ["pl", "pol", "polish"] }, { code: "tr", label: "Turkish", tokens: ["tr", "tur", "turkish"] }, { code: "ar", label: "Arabic", tokens: ["ar", "ara", "arabic"] }, { code: "ja", label: "Japanese", tokens: ["ja", "jpn", "japanese"] }, { code: "ko", label: "Korean", tokens: ["ko", "kor", "korean"] }, { code: "zh", label: "Chinese", tokens: ["zh", "zho", "chi", "chinese"] }, { code: "uk", label: "Ukrainian", tokens: ["uk", "ukr", "ukrainian"] }, { code: "bg", label: "Bulgarian", tokens: ["bg", "bul", "bulgarian"] }, { code: "ro", label: "Romanian", tokens: ["ro", "ron", "rum", "romanian"] }, { code: "cs", label: "Czech", tokens: ["cs", "ces", "cze", "czech"] }, { code: "sk", label: "Slovak", tokens: ["sk", "slk", "slovak"] }, { code: "hu", label: "Hungarian", tokens: ["hu", "hun", "hungarian"] }, { code: "da", label: "Danish", tokens: ["da", "dan", "danish"] }, { code: "fi", label: "Finnish", tokens: ["fi", "fin", "finnish"] }, { code: "sv", label: "Swedish", tokens: ["sv", "swe", "swedish"] }, { code: "no", label: "Norwegian", tokens: ["no", "nor", "norwegian"] }, { code: "nb", label: "Norwegian Bokm\xE5l", tokens: ["nb", "nob", "bokmal", "bokm\xE5l"] }, { code: "nn", label: "Norwegian Nynorsk", tokens: ["nn", "nno", "nynorsk"] }, { code: "el", label: "Greek", tokens: ["el", "ell", "gre", "greek"] }, { code: "he", label: "Hebrew", tokens: ["he", "heb", "iw", "hebrew"] }, { code: "hi", label: "Hindi", tokens: ["hi", "hin", "hindi"] }, { code: "pa", label: "Punjabi", tokens: ["pa", "pan", "punjabi", "panjabi"] }, { code: "id", label: "Indonesian", tokens: ["id", "ind", "indonesian"] }, { code: "th", label: "Thai", tokens: ["th", "tha", "thai"] }, { code: "vi", label: "Vietnamese", tokens: ["vi", "vie", "vietnamese"] }, { code: "bn", label: "Bengali", tokens: ["bn", "ben", "bengali"] }, { code: "ta", label: "Tamil", tokens: ["ta", "tam", "tamil"] }, { code: "te", label: "Telugu", tokens: ["te", "tel", "telugu"] }, { code: "ur", label: "Urdu", tokens: ["ur", "urd", "urdu"] }, { code: "ml", label: "Malayalam", tokens: ["ml", "mal", "malayalam"] }, { code: "mr", label: "Marathi", tokens: ["mr", "mar", "marathi"] }, { code: "ms", label: "Malay", tokens: ["ms", "msa", "may", "malay"] }, { code: "tl", label: "Tagalog", tokens: ["tl", "tgl", "fil", "tagalog", "filipino"] }, { code: "fa", label: "Persian", tokens: ["fa", "fas", "per", "persian"] }, { code: "af", label: "Afrikaans", tokens: ["af", "afr", "afrikaans"] }, { code: "et", label: "Estonian", tokens: ["et", "est", "estonian"] }, { code: "lv", label: "Latvian", tokens: ["lv", "lav", "latvian"] }, { code: "lt", label: "Lithuanian", tokens: ["lt", "lit", "lithuanian"] }, { code: "sr", label: "Serbian", tokens: ["sr", "srp", "serbian"] }, { code: "hr", label: "Croatian", tokens: ["hr", "hrv", "croatian"] }, { code: "sl", label: "Slovenian", tokens: ["sl", "slv", "slovenian"] }, { code: "km", label: "Khmer", tokens: ["km", "khm", "khmer", "central khmer", "central-khmer"] }, { code: "my", label: "Burmese", tokens: ["my", "mya", "bur", "burmese"] }, { code: "lo", label: "Lao", tokens: ["lo", "lao"] }, { code: "si", label: "Sinhala", tokens: ["si", "sin", "sinhala", "sinhalese"] }, { code: "ne", label: "Nepali", tokens: ["ne", "nep", "nepali"] }, { code: "ka", label: "Georgian", tokens: ["ka", "kat", "geo", "georgian"] }, { code: "hy", label: "Armenian", tokens: ["hy", "hye", "arm", "armenian"] }, { code: "kk", label: "Kazakh", tokens: ["kk", "kaz", "kazakh"] }, { code: "uz", label: "Uzbek", tokens: ["uz", "uzb", "uzbek"] }, { code: "mn", label: "Mongolian", tokens: ["mn", "mon", "mongolian"] }, { code: "ca", label: "Catalan", tokens: ["ca", "cat", "catalan"] }, { code: "eu", label: "Basque", tokens: ["eu", "eus", "baq", "basque"] }, { code: "gl", label: "Galician", tokens: ["gl", "glg", "galician"] }, { code: "mk", label: "Macedonian", tokens: ["mk", "mkd", "mac", "macedonian"] }, { code: "sq", label: "Albanian", tokens: ["sq"] }], ic = { mp4: { video: _t, audio: ["mp4", "m4a", "aac", "mp3"], subtitle: et.SUBTITLE }, webm: { video: ["webm"], audio: ["webm", "opus", "oga", "vorbis", "ogg"], subtitle: ["vtt", "webvtt"] }, mkv: { video: et.VIDEO, audio: [...et.AUDIO, "webm", "ogg", "mkv"], subtitle: et.SUBTITLE }, ogg: { video: ["ogg", "ogv"], audio: ["ogg", "oga", "vorbis", "opus"], subtitle: ["srt"] } }, pi = { "edef8ba9-79d6-4ace-a3c8-27dcd51d21ed": "widevine", "9a04f079-9840-4286-ab92-e65be0885f95": "playready", "94ce86fb-07ff-4f43-adb8-93d2fa968ca2": "fairplay", "5e629af5-38da-4063-8977-97ffbd9902d4": "marlin", "f239e769-efa3-4850-9c16-a903c6932efb": "adobe-primetime", "279fe473-512c-48fe-ade8-d176fee6b40f": "arris-titanium", "3d5e6d35-9b9a-41e8-b843-dd3c6e72c42c": "chinadrm", "644fe7b5-260f-4fad-949a-0762ffb054b4": "cmla-oma-drm", "37c33258-7b99-4c7e-b15d-19af74482154": "commscope-titanium-v3", "45d481cb-8fe0-49c0-ada9-ab2d2455b2f2": "corecrypt", "dcf4e3e3-62f1-5818-7ba6-0a6fe33ff3dd": "digicap-smartxess", "35bf197b-530e-42d7-8b65-1b4bf415070f": "divx-drm-series-5", "80a6be7e-1448-4c37-9e70-d5aebe04c8d2": "irdeto", "6a99532d-869f-5922-9a91-113ab7b1e2f3": "mobitv-drm", "adb41c24-2dbf-4a6d-958b-4457c0d27b95": "nagra-mediaaccess-prm", "1f83e1e8-6ee9-4f0d-ba2f-5ec4e3ed1a66": "securemedia", "992c46e6-c437-4899-b6a0-50fa91ad0e39": "securemedia-steelknot", "a68129d3-575b-4f1a-9cba-3223846cf7c3": "synamedia-videoguard", "aa11967f-cc01-4a4a-8e99-c5d3dddfea2d": "unitend-drm", "9a27dd82-fde2-4725-8cbc-4234aa06ec09": "verimatrix-vcas", "b4413586-c58c-ffb0-94a5-d4896c1af6c3": "viaccess-orca-drm", "793b7956-9f94-4946-a942-23e7ef7e44b4": "visioncrypt", "6dd8b3c3-45f4-4a68-bf3a-64168d01a4a6": "abv-drm", "616c7469-6361-7374-2d50-726f74656374": "alticast" }, mi = ["urn:uuid:e2719d58-a985-b3c9-781a-b030af78d30e"], sc = [{ hostname: "loom.com", includeSubdomains: true, inlineDashManifest: true }, { hostname: "majorplay.net", includeSubdomains: true }, { hostname: "akamaized.net", includeSubdomains: true, pathIncludes: "/c/read/v2/" }, { hostname: "videocdn.avking.xyz" }, { hostname: "fernandfable.space" }, { hostname: "nimo.tv", includeSubdomains: true }, { hostname: "luminairemotion.online", includeSubdomains: true, dedupByPath: true }, { hostname: "tavero.cyou", includeSubdomains: true, dedupByPath: true }], nt = 61e3, Vr = 15e3, ac = 6e4, Wn = { installationTime: Date.now(), hideReviewBanner: false, hideWasmIntroductionBanner: false, expandVideosFooterDefaultMessage: false, availableUpdateVersion: null, nextUpdateCheckAt: 0, successfulDownloads: 0, failedDownloads: 0, recentHistory: [] }, ue = { version: 1, settings: { alwaysAskSaveLocation: false, browserDownloadsSubfolder: "", maxConcurrentDownloads: 3, defaultSavePath: null, lastSavePath: null, showDownloadNotifications: true, showUpdateNotifications: true, minFileSizeFilter: 200 * 1024, minFileSizeFilterUnit: 1024, extendDetection: true, addToPageContextMenu: true, autoGeneratePreviews: Qp, saveDownloadsInHistory: true, removeBrowserDownloadsFromHistory: false, addMediaTypeSuffixToExtractedFilenames: true, maxHistorySize: 100, historyAutoRemoveInterval: 30, historyAutoRemoveIntervalUnit: "days", theme: "system", motionPreference: "system", language: "system", uiMode: "popup", popupWidth: 420, smartNaming: false, preferCoapp: false, includeEmailInReports: true, mergeSplitViewTabs: false, showMediaFromAllTabs: false, downloadLatestMediaTypes: [...Kn], downloadLatestAction: "download", skipDownloadedLatestMedia: true, preferredResolution: "best", preferredAudioLanguage: "none", preferredAudioLanguagePatterns: "", audioContainerPreference: "best", liveRecordingContainerPreference: "mkv", customProgressDisplay: false, progressRegularTemplate: "{progress}[\u2193 {downloaded}[[/{total}]]]{eta}", progressLiveTemplate: "REC: {timeProcessed}[\u2193 {downloaded}]{speed}", progressHoverTemplate: "{segments}{speed}" } };
-var mc, it = (mc = typeof browser < "u" ? browser : chrome) == null ? void 0 : mc.i18n, nm = "system", Ot = null, rm = /* @__PURE__ */ new Set(["ar", "fa", "he"]);
-var V = (e, t) => {
-  var n;
-  if (Ot && Ot[e]) {
-    let r = Ot[e].message, o = Ot[e].placeholders;
-    if (o && t) {
-      let i = Array.isArray(t) ? t : [t];
-      Object.keys(o).forEach((s, a) => {
-        let c = o[s].content, l = i[a];
-        l !== void 0 && (r = r.replace(new RegExp(`\\$${s}\\$`, "g"), l), r = r.replace(new RegExp(c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"), l));
-      });
-    } else Array.isArray(t) ? t.forEach((i, s) => {
-      r = r.replace(new RegExp(`\\$${s + 1}`, "g"), i);
-    }) : t && (r = r.replace(/\$1/g, t));
-    return r;
-  }
-  return ((n = it == null ? void 0 : it.getMessage) == null ? void 0 : n.call(it, e, t)) || e;
-};
+function am(e, t, n) {
+  let r = String(e || "").toLowerCase(), o = String(n || "").toLowerCase();
+  if (!r || !o) return false;
+  let i = ic[o];
+  if (!i) return false;
+  let s = i[t];
+  return s ? s.includes(r) : false;
+}
+function gc(e, t, n, r) {
+  var s;
+  let o = yt(e == null ? void 0 : e[`${t}Codec`]), i = (s = sn[n]) == null ? void 0 : s[t];
+  return o && i ? i.includes(o) : am(e == null ? void 0 : e[r], t, n);
+}
+function bi({ type: e = null, sourceContainer: t = null, videoTrack: n = null, audioTracks: r = [], subsTracks: o = [] } = {}) {
+  let i = String(t || "").toLowerCase() || null;
+  if (!i) return "mkv";
+  let s = r.length > 0 || o.length > 0;
+  if (e === "direct" && !s) return i;
+  let a = [...n ? [{ track: { ...n, videoContainer: n.videoContainer || i }, type: "video", field: "videoContainer" }] : [], ...n != null && n.audioCodec || n != null && n.audioContainer ? [{ track: n, type: "audio", field: "audioContainer" }] : [], ...n != null && n.subtitleCodec || n != null && n.subtitleContainer ? [{ track: n, type: "subtitle", field: "subtitleContainer" }] : [], ...r.map((u) => ({ track: u, type: "audio", field: "audioContainer" })), ...o.map((u) => ({ track: u, type: "subtitle", field: "subtitleContainer" }))], l = a.some(({ track: u, type: d }) => {
+    var p, m, f, y;
+    return ((m = (p = sn.mp4) == null ? void 0 : p[d]) == null ? void 0 : m.includes(yt(u == null ? void 0 : u[`${d}Codec`]))) || ((y = (f = sn.webm) == null ? void 0 : f[d]) == null ? void 0 : y.includes(yt(u == null ? void 0 : u[`${d}Codec`])));
+  }) ? ["mp4", "webm", "mkv"] : [i, "mkv"];
+  for (let u of [...new Set(l)]) if (a.every(({ track: d, type: p, field: m }) => gc(d, p, u, m))) return u;
+  return "mkv";
+}
 function cm(e) {
   var s, a, c;
   if (!e || e === 0) return `0 ${V("unitKB")}`;
@@ -143,6 +155,25 @@ function Fe(e) {
     return c !== 0 ? c : (t.trackId || "").localeCompare(n.trackId || "");
   });
 }
+var dm = /^(con|prn|aux|nul|com(?:[1-9]|[¹²³])|lpt(?:[1-9]|[¹²³]))(\..*)?$/iu, fm = 248;
+function pm(e) {
+  return new TextEncoder().encode(e).length;
+}
+function mm(e, t) {
+  let n = "";
+  for (let r of e) {
+    if (pm(n + r) > t) break;
+    n += r;
+  }
+  return n;
+}
+function Pe(e, { maxCodePoints: t = null } = {}) {
+  if (!e) return "Untitled";
+  let n = e.trim();
+  n = n.replace(/[\x00-\x1f\x7f-\x9f<>:"/\\|?*]/g, "_"), n = n.replace(new RegExp("\\p{Cf}", "gu"), ""), n = n.replace(/\s+/g, " "), n = n.replace(/^[.~\s\-_]+|[\s\-_]+$/g, ""), n = n.replace(/[.~\s]+$/gu, ""), Number.isInteger(t) && t >= 0 && (n = Array.from(n).slice(0, t).join(""), n = n.replace(/^[.~\s\-_]+|[\s\-_]+$/g, ""), n = n.replace(/[.~\s]+$/gu, ""));
+  let o = n.replace(/^[.~\s\-_]+|[\s\-_]+$/g, "").replace(/[.~\s]+$/gu, "");
+  return dm.test(o) && (o = `_${o}`), mm(o, fm) || "Untitled";
+}
 function vi(e) {
   try {
     let t = new URL(e), n = t.href.toLowerCase(), r = sc.find((o) => o.urlIncludes && n.includes(o.urlIncludes) || o.hostname && (t.hostname === o.hostname || o.includeSubdomains && t.hostname.endsWith(`.${o.hostname}`)) && (!o.pathIncludes || t.pathname.includes(o.pathIncludes)));
@@ -170,6 +201,43 @@ function dn(e, t) {
   } catch (n) {
     return e;
   }
+}
+function Vc(e) {
+  return (e == null ? void 0 : e.tracks) || { video: [], audio: [], subs: [] };
+}
+function Tm(e, t = [], n = []) {
+  return e != null && e.videoContainer ? "video" : e != null && e.audioContainer || t.length > 0 ? "audio" : e != null && e.subtitleContainer || n.length > 0 ? "subs" : "video";
+}
+function Cm({ type: e = null, container: t = null, outputMode: n = null, videoTrack: r = null, audioTracks: o = [], subsTracks: i = [] }) {
+  var s, a;
+  return n === "audio" ? ((r == null ? void 0 : r.audioContainer) || ((s = o[0]) == null ? void 0 : s.audioContainer) || t || "mp3").toLowerCase() : n === "subs" ? ((r == null ? void 0 : r.subtitleContainer) || ((a = i[0]) == null ? void 0 : a.subtitleContainer) || t || "srt").toLowerCase() : ((r == null ? void 0 : r.videoContainer) || t || "mkv").toLowerCase();
+}
+function Am(e = []) {
+  return [...new Set(e.filter(Boolean))];
+}
+function Kc(e = [], t = Date.now()) {
+  let n = e.filter((r) => !jc(r, t));
+  return n.length > 0 ? n : e;
+}
+function jc(e, t = Date.now()) {
+  return !!(e != null && e.nextOperationAvailableAt) && t < e.nextOperationAvailableAt;
+}
+function Wc(e = [], t = Date.now()) {
+  return Kc(e, t)[0] || null;
+}
+function eo({ type: e = null, container: t = null, outputMode: n = null, videoTrack: r = null, audioTracks: o = [], subsTracks: i = [], finalContainer: s = null } = {}) {
+  let a = n || Tm(r, o, i), c = Cm({ type: e, container: t, outputMode: a, videoTrack: r, audioTracks: o, subsTracks: i });
+  return s ? { outputMode: a, sourceContainer: c, container: String(s).toLowerCase() } : a !== "video" || !r ? { outputMode: a, sourceContainer: c, container: c } : { outputMode: a, sourceContainer: c, container: bi({ type: e, sourceContainer: c, videoTrack: r, audioTracks: o, subsTracks: i }) };
+}
+function qc(e) {
+  let t = Vc(e);
+  return t.video[0] ? { bucket: "video", track: t.video[0] } : t.audio[0] ? { bucket: "audio", track: t.audio[0] } : t.subs[0] ? { bucket: "subs", track: t.subs[0] } : null;
+}
+function Ri(e = [], t = [], n = Date.now()) {
+  let r = Am(t), o = e.filter((s) => r.includes(s.trackId));
+  if (o.length > 0) return o;
+  let i = Wc(e, n);
+  return i ? [i] : [];
 }
 function ie(e, t) {
   let n = new RegExp(`\\b${t}="([^"]*)"`, "i"), r = e.match(n);
@@ -522,6 +590,25 @@ async function xl({ headers: e, initiator: t, frameId: n, tabId: r, mediaUrl: o 
   if (typeof c != "string" || !c.trim()) return null;
   let l = await P(c.trim(), e, { timeoutMs: 1e4, maxRetries: 1, credentials: "include" });
   return !l.success || typeof l.content != "string" || !l.content.includes("#EXTM3U") ? (l.status, l.error, null) : { url: c.trim(), content: l.content };
+}
+function or(e, t, n, r, o) {
+  let i = { ...e || {} };
+  if (t !== "hls" || Object.keys(i).some((l) => l.toLowerCase() === "origin")) return i;
+  let s = (l) => {
+    if (typeof l != "string" || !l.startsWith("http://") && !l.startsWith("https://")) return null;
+    try {
+      return new URL(l).origin;
+    } catch {
+      return null;
+    }
+  }, a = s(r == null ? void 0 : r.initiator) || s(o);
+  return a && (n == null ? void 0 : n.some((l) => {
+    let u = s(l);
+    return u && u !== a;
+  })) && (i.Origin = a), i;
+}
+function $e(e, t = null) {
+  return (e == null ? void 0 : e.normalizedUrl) || (e == null ? void 0 : e.url) || (t == null ? void 0 : t.normalizedUrl) || (t == null ? void 0 : t.url) || null;
 }
 function Sn(e) {
   let t = 0;
@@ -2348,6 +2435,13 @@ async function Co(e, t = null, n = {}) {
     return console.error(`\u274C ERROR parsing variant ${e}: ${l.message}`), { status: "parse-error", error: l.message, duration: null, isLive: null, isEncrypted: false, encryptionType: null, isDrm: false, videoContainer: "mp4", audioContainer: "m4a" };
   }
 }
+async function zu(e, t = null, n = {}) {
+  var o;
+  if (e != null && e.manifestContent) return { status: "unchanged", input: Mt(e == null ? void 0 : e.url) ? { ...e, headers: nr(e.headers || t) } : e };
+  if (!Ps({ manifestUrl: e == null ? void 0 : e.url, pageUrl: n.pageUrl })) return { status: "unchanged", input: e };
+  let r = await Co(e.url, t, { ...n, frameId: n.frameId ?? ((o = n.metadata) == null ? void 0 : o.frameId) ?? null });
+  return (r == null ? void 0 : r.status) !== "success" || !r.manifestContent ? { status: "failed", resolved: r } : { status: "success", ...r, input: { ...e, url: r.url, normalizedUrl: r.normalizedUrl, manifestContent: r.manifestContent, ...r.headers ? { headers: r.headers } : {} } };
+}
 function Vu(e) {
   let t = e.split(/\r?\n/), n = 0;
   for (let o = 0; o < t.length; o++) {
@@ -2724,6 +2818,62 @@ async function td(e) {
     return console.error(`Error parsing MPD: ${a.message}`), { status: "parse-error", isValid: false, timestampValidated: Date.now(), error: a.message, tracks: { video: [], audio: [], subs: [] }, extraDirectCandidates: [], extraHlsCandidates: [] };
   }
 }
+function Fy(e, t) {
+  var n;
+  try {
+    let r = new URL(e), o = new URL(t);
+    return !(r.protocol === "https:" && (r.hostname === "suno.com" || r.hostname.endsWith(".suno.com"))) || o.protocol !== "https:" ? null : ((n = o.pathname.match(/\/clip\/([^/]+)\.m4a$/i)) == null ? void 0 : n[1]) || null;
+  } catch {
+    return null;
+  }
+}
+function Ks(e) {
+  var r, o, i, s;
+  let t = (e == null ? void 0 : e.videoTrack) || ((r = e == null ? void 0 : e.audioTracks) == null ? void 0 : r[0]), n = (t == null ? void 0 : t.normalizedUrl) || (t == null ? void 0 : t.url) || ((o = e == null ? void 0 : e.videoData) == null ? void 0 : o.normalizedUrl) || ((i = e == null ? void 0 : e.videoData) == null ? void 0 : i.url);
+  return !!Fy((s = e == null ? void 0 : e.videoData) == null ? void 0 : s.pageUrl, n);
+}
+function Oy(e) {
+  return e.outputMode === "audio" || e.outputMode === "subs" || e.outputMode === "video" ? e.outputMode : e.subsOnly ? "subs" : e.audioOnly ? "audio" : "video";
+}
+function js(e, t) {
+  var r, o;
+  let n = yt(e);
+  return ((o = (r = sn.mp4) == null ? void 0 : r[t]) == null ? void 0 : o.includes(n)) || false;
+}
+function $y(e) {
+  let t = e.videoTrack;
+  return !(t != null && t.videoCodec) || !js(t.videoCodec, "video") || !!(t.audioCodec || t.audioContainer) && !js(t.audioCodec, "audio") ? false : (e.audioTracks || []).every((r) => js(r == null ? void 0 : r.audioCodec, "audio"));
+}
+function cd(e, t) {
+  var d, p;
+  let n = Oy(e), r = n === "subs" && ((p = (d = e.videoData) == null ? void 0 : d.detectedContainers) == null ? void 0 : p.subtitleContainer) || null, o = e.container || e.finalContainer || r || null, i = eo({ type: e.type, container: o, outputMode: n, videoTrack: e.videoTrack, audioTracks: e.audioTracks, subsTracks: e.subsTracks, finalContainer: e.finalContainer || null }), s = i.sourceContainer, c = n === "audio" ? (() => {
+    let m = t.get("audioContainerPreference"), f;
+    return m === "m4a" ? f = "m4a" : m === "mp3" ? f = "mp3" : f = s || "mp3", { sourceContainer: s, container: f, isAudioOutput: true, outputMode: n, preference: m };
+  })() : { sourceContainer: s, container: i.container, isAudioOutput: false, outputMode: n, preference: "best" }, l = !e.isLive || c.outputMode !== "video" ? c : (() => {
+    let m = t.get("liveRecordingContainerPreference"), y = !(Array.isArray(e.subsTracks) && e.subsTracks.length > 0) && m !== "mkv" && $y(e);
+    return { ...c, container: y ? "mp4" : "mkv", livePreference: m, useFragmentedMp4: y && m === "fmp4" };
+  })(), u = Pe(e.filename || `download-${e.downloadId}`);
+  return { outputStrategy: l, filename: u, container: l.container };
+}
+function Ro(e) {
+  var t;
+  return !!(e != null && e.needsProgressiveFetching && ((t = e == null ? void 0 : e.videoData) != null && t.isTelegramProgressive));
+}
+function By(e) {
+  var n, r, o, i;
+  let t = (e != null && e.videoTrack ? 1 : 0) + (((n = e == null ? void 0 : e.audioTracks) == null ? void 0 : n.length) || 0) + (((r = e == null ? void 0 : e.subsTracks) == null ? void 0 : r.length) || 0);
+  return Ro(e) && !(e != null && e.isLive) && ((o = e == null ? void 0 : e.outputStrategy) == null ? void 0 : o.container) === ((i = e == null ? void 0 : e.outputStrategy) == null ? void 0 : i.sourceContainer) && t === 1;
+}
+function Ws(e) {
+  var n, r;
+  if (Ks(e)) return "suno";
+  if ((e == null ? void 0 : e.sourceAdapter) === "abyss") return "abyss";
+  let t = (e == null ? void 0 : e.videoTrack) || ((n = e == null ? void 0 : e.audioTracks) == null ? void 0 : n[0]) || ((r = e == null ? void 0 : e.subsTracks) == null ? void 0 : r[0]);
+  return t != null && t.conversionFrom || (e == null ? void 0 : e.mediaType) === "subs" && (e == null ? void 0 : e.backend) !== "coapp" ? "subtitle" : null;
+}
+function Ge(e) {
+  return Ro(e) ? By(e) ? tt.BROWSER : tt.WASM : Ws(e) ? tt.BROWSER : (e == null ? void 0 : e.backend) === "coapp" || (e == null ? void 0 : e.useNativeBackend) === true ? tt.COAPP : tt.WASM;
+}
 var wr = 2097152, Hy = "https://abysscdn.com/", zy = "*/*", fd, Vy = ((fd = globalThis.navigator) == null ? void 0 : fd.userAgent) || "", Mo = new TextEncoder(), Ky = new TextDecoder(), jy = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21], Wy = [3614090360, 3905402710, 606105819, 3250441966, 4118548399, 1200080426, 2821735955, 4249261313, 1770035416, 2336552879, 4294925233, 2304563134, 1804603682, 4254626195, 2792965006, 1236535329, 4129170786, 3225465664, 643717713, 3921069994, 3593408605, 38016083, 3634488961, 3889429448, 568446438, 3275163606, 4107603335, 1163531501, 2850285829, 4243563512, 1735328473, 2368359562, 4294588738, 2272392833, 1839030562, 4259657740, 2763975236, 1272893353, 4139469664, 3200236656, 681279174, 3936430074, 3572445317, 76029189, 3654602809, 3873151461, 530742520, 3299628645, 4096336452, 1126891415, 2878612391, 4237533241, 1700485571, 2399980690, 4293915773, 2240044497, 1873313359, 4264355552, 2734768916, 1309151649, 4149444226, 3174756917, 718787259, 3951481745];
 function Gy(e) {
   let t = String(e || "").trim();
@@ -2839,6 +2989,185 @@ async function vd({ details: e, metadata: t = null, headers: n = null, tabInfo: 
   }
   return { mediaId: q(a), url: a, normalizedUrl: a, sourceAdapter: "abyss", headers: Uo(n), type: "direct", source: "BG_webRequest_abyss_datas", skipProbe: true, directMode: "reconstructed", timestampDetected: (t == null ? void 0 : t.timestampDetected) || Math.round((e == null ? void 0 : e.timeStamp) || Date.now()), tabId: r.tabId, tabNavSeq: o, ...r || {}, ...t != null && t.responseHttpVersion ? { responseHttpVersion: t.responseHttpVersion } : {}, metadata: { requestType: (t == null ? void 0 : t.requestType) || (e == null ? void 0 : e.type) || null, frameId: (e == null ? void 0 : e.frameId) ?? (t == null ? void 0 : t.frameId) ?? null, contentType: (t == null ? void 0 : t.contentType) || "text/html", abyss: { slug: i.slug, md5Id: i.md5_id, userId: i.user_id } }, tracks: { video: u, audio: [], subs: [] }, isValid: true, validForDisplay: true, hasVideo: true, hasAudio: false, hasSubtitles: false };
 }
+var qs = { preview: 4e4, download: 0 }, rw = "mvd-inline-input:", ow = { hls: "application/vnd.apple.mpegurl", dash: "application/dash+xml" };
+function Js(e, t, n) {
+  let r = String(n || "bin").toLowerCase(), o = String(t || "job").replace(/[^a-zA-Z0-9._-]/g, "_");
+  return `${e}-${o}.${r}`;
+}
+function iw(e, t) {
+  let n = [...e];
+  return n[n.length - 1] = t, n;
+}
+function xd(e, t) {
+  return `${rw}${e || "job"}:${t}:${Date.now()}:${Math.random().toString(36).slice(2)}`;
+}
+function Td(e, t, n) {
+  return e !== "hls" && e !== "dash" || !t ? null : { token: n, format: e, mimeType: ow[e], content: t };
+}
+function Cd(e, t, n) {
+  return t || (n != null && n.manifestContent && (e === n.normalizedUrl || e === n.url) ? n.manifestContent : null);
+}
+function Ad(e) {
+  let t = [], n = (r) => {
+    var p, m, f;
+    if (!r) return;
+    let o = $e(r, e.videoData);
+    if (!o) throw new Error(`Missing source URL for track ${r.trackId || "unknown"}`);
+    let i = r.customDecryptionKey || e.customDecryptionKey || null, s = r.customIv || e.customIv || null, a = r.encryptionKeyUrl || e.keyUrl || null, c = ((p = e.videoData) == null ? void 0 : p.appendQuery) || null, l = o, u = Cd(l, r.manifestContent || null, e.videoData), d = t.find((y) => y.url === l);
+    if (!d) {
+      t.push({ track: r, sourceUrl: l, url: l, headers: r.headers || e.headers || null, appendQuery: c, cencDecryptionKey: ((m = e.videoData) == null ? void 0 : m.cencDecryptionKey) || null, customDecryptionKey: i, customIv: s, manifestContent: u, keyUrl: a });
+      return;
+    }
+    d.track || (d.track = r), !d.headers && (r.headers || e.headers) && (d.headers = r.headers || e.headers), !d.appendQuery && c && (d.appendQuery = c), !d.cencDecryptionKey && ((f = e.videoData) != null && f.cencDecryptionKey) && (d.cencDecryptionKey = e.videoData.cencDecryptionKey), !d.customDecryptionKey && i && (d.customDecryptionKey = i), !d.customIv && s && (d.customIv = s), !d.manifestContent && u && (d.manifestContent = u), !d.keyUrl && a && (d.keyUrl = a);
+  };
+  return n(e.videoTrack), (e.audioTracks || []).forEach(n), (e.subsTracks || []).forEach(n), t;
+}
+function sw(e, t, n) {
+  let r = (n == null ? void 0 : n.normalizedUrl) || (n == null ? void 0 : n.url) || null;
+  return (e == null ? void 0 : e.type) === "hls" && (t != null && t.track) && (!r || t.url !== r) ? t.track : n || (e == null ? void 0 : e.videoData) || (t == null ? void 0 : t.track) || null;
+}
+function Ed(e, t, n, r) {
+  t !== "hls" && t !== "dash" || (r && e.push("-ignore_hier_sidx", "1"), t === "hls" && (e.push("-skip_png_bytes", "1", "-allowed_extensions", "ALL"), n && e.push("-append_query", n)), e.push("-f", t));
+}
+function kd(e, t) {
+  t != null && t.cencDecryptionKey && e.push("-cenc_decryption_key", t.cencDecryptionKey), t != null && t.customDecryptionKey && e.push("-custom_decryption_key", t.customDecryptionKey), t != null && t.customIv && e.push("-custom_iv", t.customIv);
+}
+function Rd(e, t, n, { delayMax: r = "10", maxRetries: o = "2", totalDelayMax: i = null, coappExtraArgs: s = [] } = {}) {
+  e.push("-seekable", "0"), t === "coapp" && (e.push("-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_on_network_error", "1", "-reconnect_on_http_error", "408,429,500,502,503,504", "-reconnect_delay_max", r, "-reconnect_max_retries", o, "-protocol_whitelist", "file,http,https,tcp,tls,crypto,subfile,data"), i && e.push("-reconnect_delay_total_max", i), s.length > 0 && e.push(...s));
+}
+function Md(e, { delayMax: t = "2", maxRetries: n = "8", totalDelayMax: r = "60" } = {}) {
+  e.push("-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_on_http_error", "408,429,500,502,503,504", "-reconnect_delay_max", t, "-reconnect_max_retries", n), r && e.push("-reconnect_delay_total_max", r);
+}
+function Ud(e, t) {
+  if (!t || Object.keys(t).length === 0) return;
+  let n = Object.entries(t).map(([r, o]) => `${r}: ${o}`).join(`\r
+`);
+  n && e.push("-headers", n);
+}
+function aw(e, t, n = []) {
+  var s, a;
+  let r = [], o = t.container, i = [(s = e.videoTrack) == null ? void 0 : s.audioCodec, ...(e.audioTracks || []).map((c) => c == null ? void 0 : c.audioCodec)].map(yt).filter(Boolean);
+  if (t.outputMode === "subs") return r.push("-vn", "-an", "-c:s", o && oc[o.toLowerCase()] || "copy"), r;
+  if (r.push("-avoid_negative_ts", "make_zero"), t.isAudioOutput) {
+    if (r.push("-vn", "-sn"), o === "mp3") if (r.push("-c:a", "libmp3lame", "-id3v2_version", "3"), e.sourceAudioBitrate && e.sourceAudioBitrate > 0) {
+      let c = Math.min(Math.max(Math.round(e.sourceAudioBitrate / 1e3), 64), 320);
+      r.push("-b:a", `${c}k`);
+    } else r.push("-q:a", "2");
+    else if (o === "m4a" && t.preference === "m4a") if (r.push("-c:a", "aac"), e.sourceAudioBitrate && e.sourceAudioBitrate > 0) {
+      let c = Math.min(Math.max(Math.round(e.sourceAudioBitrate / 1e3), 64), 320);
+      r.push("-b:a", `${c}k`);
+    } else r.push("-b:a", "192k");
+    else r.push("-c:a", "copy");
+    return r;
+  }
+  return e.videoTrack || r.push("-vn"), r.push("-c", "copy"), _t.includes(o) && i.length > 0 && i.every((c) => c === "aac") && r.push("-bsf:a", "aac_adtstoasc"), r.push("-dn"), ((a = e.subsTracks) == null ? void 0 : a.length) > 0 ? _t.includes(o) ? (n.forEach((c, l) => {
+    let u = yt(c == null ? void 0 : c.subsCodec) === "stpp" || (c == null ? void 0 : c.subtitleContainer) === "ttml";
+    r.push(`-c:s:${l}`, u ? "copy" : "mov_text");
+  }), n.length === 0 && r.push("-c:s", "mov_text")) : r.push("-c:s", "copy") : e.isLive && r.push("-sn"), e.isLive && o === "mp4" && t.useFragmentedMp4 && r.push("-movflags", "+frag_keyframe+empty_moov+default_base_moof"), r;
+}
+async function Ys(e, t) {
+  var o, i, s, a, c;
+  let n = t.videoData || t, r = await zu(e, e.headers || t.headers || null, { parentMasterUrl: ((o = e.track) == null ? void 0 : o.masterUrl) || ((i = t.videoTrack) == null ? void 0 : i.masterUrl) || null, pageUrl: (n == null ? void 0 : n.pageUrl) || null, tabId: t.tabId ?? null, metadata: (n == null ? void 0 : n.metadata) || null });
+  if (r.status === "failed") {
+    let l = jt({ status: (s = r.resolved) == null ? void 0 : s.fetchStatus, error: (a = r.resolved) == null ? void 0 : a.fetchError });
+    throw new Error(`Failed to prepare inline HLS manifest (${((c = r.resolved) == null ? void 0 : c.status) || "unknown"}; ${l})`);
+  }
+  return Object.assign(e, r.input), r;
+}
+async function Dd(e, t, n = null) {
+  var s, a, c, l;
+  let r = /* @__PURE__ */ new Set(), o = G(n) ? Q(e.tabId, e.mediaId) : null, i = o ? structuredClone(o) : null;
+  for (let u of t) {
+    let d = sw(e, u, i);
+    e.type === "hls" && await Ys(u, e);
+    let p = Array.isArray(d == null ? void 0 : d.dnrScopePaths) ? d.dnrScopePaths : [];
+    if (p.length > 0) {
+      for (let g of p) r.add(g);
+      continue;
+    }
+    if ((e == null ? void 0 : e.type) !== "hls" && (e == null ? void 0 : e.type) !== "dash" || typeof (u == null ? void 0 : u.url) != "string" || !/^https?:\/\//i.test(u.url)) continue;
+    let m = typeof u.manifestContent == "string" ? u.manifestContent : "", f = null;
+    if (!m && e.type === "hls") {
+      if (f = await Co(u.url, u.headers || e.headers || null, { parentMasterUrl: ((s = u.track) == null ? void 0 : s.masterUrl) || ((a = e.videoTrack) == null ? void 0 : a.masterUrl) || null, pageUrl: ((c = e.videoData) == null ? void 0 : c.pageUrl) || null, tabId: e.tabId ?? null, metadata: ((l = e.videoData) == null ? void 0 : l.metadata) || null }), f.status !== "success") {
+        let g = jt({ status: f.fetchStatus, error: f.fetchError });
+        throw Object.assign(new Error(`Failed to fetch HLS manifest for DNR scope (${f.status || "unknown"}; ${g})`), { step: "prepare-input", httpStatus: f.fetchStatus, inputUrl: u.sourceUrl });
+      }
+      if (Object.assign(u, f.input || { url: f.url, normalizedUrl: f.normalizedUrl, manifestContent: f.manifestContent || null, ...f.headers ? { headers: f.headers } : {} }), u.track) {
+        let g = { url: f.url, normalizedUrl: f.normalizedUrl, dnrScopePaths: [...f.dnrScopePaths], duration: f.duration, isLive: f.isLive, isEncrypted: f.isEncrypted, encryptionType: f.encryptionType, isDrm: f.isDrm, encryptionKeyUrl: f.keyUrl || u.track.encryptionKeyUrl || null, version: f.version, ...f.headers ? { headers: f.headers } : {}, ...f.manifestContent ? { manifestContent: f.manifestContent } : {} };
+        Object.assign(u.track, g), u.track.displayLabel = ee(u.track).label;
+        let h = G(n) ? Q(e.tabId, e.mediaId) : null;
+        if (h) {
+          let w = Object.fromEntries(Object.entries(h.tracks || {}).map(([b, v]) => [b, v.map((S) => {
+            if (S.trackId !== u.track.trackId) return S;
+            let I = { ...S, ...g };
+            return { ...I, displayLabel: ee(I).label };
+          })]));
+          U("update", { tabId: e.tabId, mediaId: e.mediaId, tracks: w }, n);
+        }
+      }
+      if (!f.isLive && Number.isFinite(f.duration) && f.duration > 0 && !e.duration) {
+        e.duration = f.duration;
+        let g = G(n) ? Q(e.tabId, e.mediaId) : null;
+        g && !g.duration && U("update", { tabId: e.tabId, mediaId: e.mediaId, duration: f.duration, noDuration: void 0 }, n);
+      }
+      m = f.manifestContent || "";
+    } else if (!m) {
+      e.mediaId, e.type, u.url;
+      let g = await P(u.url, u.headers || e.headers || null, { timeoutMs: 1e4, maxRetries: 2 });
+      if (!(g != null && g.success) || typeof g.content != "string" || !g.content) {
+        let h = g != null && g.success ? "empty response" : jt(g);
+        throw new Error(`Failed to fetch ${String(e.type || "media").toUpperCase()} manifest for DNR scope (${h})`);
+      }
+      m = g.content;
+    }
+    let y = (f == null ? void 0 : f.dnrScopePaths) || (e.type === "hls" ? Qn({ manifestUrl: u.url, content: m, keyUrl: u.keyUrl || null }) : oo({ manifestUrl: u.url, content: m }));
+    d && y.length > 0 && (d.dnrScopePaths = [...y]), e.mediaId, e.type, u.url, y.length;
+    for (let g of y) r.add(g);
+  }
+  return [...r].sort((u, d) => u.localeCompare(d));
+}
+function Ld(e, t, n) {
+  let { type: r, videoTrack: o, audioTracks: i = [], subsTracks: s = [], ignoreHierSidx: a, sourceAudioBitrate: c } = e, l = ["-hide_banner", "-stats", "-copyts", "-start_at_zero", "-fflags", "+discardcorrupt+genpts", "-err_detect", "ignore_err"];
+  t === "coapp" && l.push("-progress", "pipe:2"), e.allowOverwrite && l.push("-y");
+  let u = [], d = [], p = [], m = [], f = e.downloadId || e.mediaId || e.tabId || "job", y = [o, ...i, ...s].some((w) => !!(w != null && w.ffmpegStreamIndex)), g = !o || i.length > 0 || s.length > 0 || y, h = (w, b) => {
+    var T, E;
+    if (!w) return;
+    let v = $e(w, e.videoData);
+    if (!v) throw new Error(`Missing source URL for track ${w.trackId || "unknown"}`);
+    let S = n.findIndex((C) => C.track === w || C.sourceUrl === v || C.url === v);
+    if (S === -1) throw new Error(`Missing prepared input for track ${w.trackId || "unknown"}`);
+    if (!g) {
+      w.displayLabel && (m.push("-metadata:s:v:0", `title=${w.displayLabel}`), i.length === 0 && m.push("-metadata:s:a:0", `title=${w.displayLabel}`));
+      return;
+    }
+    let I = w.ffmpegStreamIndex ? w.ffmpegStreamIndex.split(",").map((C) => C.trim()).filter(Boolean).map((C) => C.replace(/^0:/, `${S}:`)) : [`${S}:${b}:0`];
+    for (let C of I) if (!d.includes(C) && (d.push(C), (((T = C.match(/:\s*([vVas]):/)) == null ? void 0 : T[1]) || b).toLowerCase() === "s" && p.push(w), w.displayLabel)) {
+      let x = (((E = C.match(/:\s*([vVas]):/)) == null ? void 0 : E[1]) || b).toLowerCase(), D = d.filter((_) => {
+        var B;
+        return (((B = _.match(/:\s*([vVas]):/)) == null ? void 0 : B[1]) || "").toLowerCase() === x;
+      }).length - 1;
+      m.push(`-metadata:s:${x}:${D}`, `title=${w.displayLabel}`);
+    }
+  };
+  if (h(o, "V"), g && o && i.length === 0 && !o.ffmpegStreamIndex && o.audioContainer) {
+    let w = $e(o, e.videoData), b = n.findIndex((v) => v.track === o || v.sourceUrl === w || v.url === w);
+    if (b === -1) throw new Error(`Missing prepared input for track ${o.trackId || "unknown"}`);
+    d.push(`${b}:a:0?`), o.displayLabel && m.push("-metadata:s:a:0", `title=${o.displayLabel}`);
+  }
+  return i.forEach((w) => h(w, "a")), s.forEach((w) => h(w, "s")), t === "coapp" && (r === "hls" || r === "dash") && l.push("-timeout", "60000000", "-rw_timeout", "60000000", "-icy", "0"), n.forEach((w, b) => {
+    let v = Td(r, w.manifestContent, xd(f, b));
+    if ((r === "hls" || r === "dash") && (Rd(l, t, r, { delayMax: "10", maxRetries: "2", totalDelayMax: "15" }), l.push("-probesize", "5M", "-analyzeduration", "10M"), Ed(l, r, w.appendQuery, a)), t === "coapp" && (Ud(l, w.headers), !v && r !== "hls" && r !== "dash" && /^https?:\/\//i.test(w.url || "") && Md(l)), kd(l, w), v) {
+      u.push(v), l.push("-i", v.token);
+      return;
+    }
+    l.push("-i", t === "wasm" ? `jsfetch:${w.url}` : w.url);
+  }), d.forEach((w) => l.push("-map", w)), l.push(...m), l.push(...aw({ ...e, sourceAudioBitrate: c }, e.outputStrategy, p)), { args: l, inlineInputs: u };
+}
+async function mw(e, t) {
+  var c, l, u;
+  let n = Ad(e), r = await Dd(e, n, t), o = Ld(e, "wasm", n), i = Js("download", e.downloadId || e.mediaId || "job", e.outputStrategy.container), s = [...o.args, "-y", i], a = or(((c = n[0]) == null ? void 0 : c.headers) || e.headers, e.type, r, (l = e.videoData) == null ? void 0 : l.metadata, (u = e.videoData) == null ? void 0 : u.pageUrl);
+  return { kind: "download", tool: "ffmpeg", timeoutMs: qs.download, downloadId: e.downloadId, mediaId: e.mediaId, tabId: e.tabId, type: e.type, headers: a, inputUrls: n.map((d) => d.url).filter((d) => /^https?:\/\//i.test(d)), inputRewrites: n.filter((d) => d.sourceUrl !== d.url && /^https?:\/\//i.test(d.url)).map((d) => ({ from: d.sourceUrl, to: d.url })), dnrScopePaths: r, inlineInputs: o.inlineInputs, args: iw(s, i), outputName: i, filename: e.filename, container: e.outputStrategy.container, mimeType: e.outputStrategy.container === "mp4" ? "video/mp4" : e.outputStrategy.container === "m4a" ? "audio/x-m4a" : void 0, duration: e.duration };
+}
 function Ow(e) {
   let t = String(e || "").trim();
   if (!t) return "";
@@ -2927,6 +3256,38 @@ function Ob(e) {
     return null;
   }
 }
+function zf(e) {
+  var T, E;
+  let { mediaId: t, tabId: n, videoTrackId: r, audioTrackIds: o = [], subsTrackIds: i = [], finalContainer: s = null, mode: a = "download" } = e, c = Q(n, t);
+  if (!c) return null;
+  if (c.isDrm) return { error: "DRM_PROTECTED", message: V("drmProtectedUnavailable") || "DRM-protected media \u2013 download not available" };
+  let l = c.tracks || { video: [], audio: [], subs: [] }, u = l.video.find((C) => C.trackId === r) || null, d = l.audio.filter((C) => o.includes(C.trackId)), p = l.subs.filter((C) => i.includes(C.trackId));
+  if (!u && d.length === 0 && p.length === 0 && !a.startsWith("extract-")) {
+    let C = qc(c);
+    (C == null ? void 0 : C.bucket) === "video" && (u = C.track), (C == null ? void 0 : C.bucket) === "audio" && (d = [C.track]), (C == null ? void 0 : C.bucket) === "subs" && (p = [C.track]);
+  }
+  if (!u && d.length === 0 && p.length === 0 && !a.startsWith("extract-")) throw new Error("Select at least 1 track");
+  let m = a === "extract-audio" ? Ri(l.audio, o) : d, f = a === "extract-subs" ? Ri(l.subs, i) : p, y = A.get("addMediaTypeSuffixToExtractedFilenames"), g = a === "extract-audio" ? m.length > 0 ? m : [u != null && u.audioContainer ? u : null].filter(Boolean) : d, h = a === "extract-subs" ? f.length > 0 ? f : [u != null && u.subtitleContainer ? u : null].filter(Boolean) : p, w = { url: c.url, normalizedUrl: c.normalizedUrl, sourceAdapter: c.sourceAdapter || null, mediaType: c.mediaType || null, appendQuery: c.appendQuery || null, manifestContent: c.manifestContent || null, cencDecryptionKey: c.cencDecryptionKey || null, mediaId: c.mediaId, tabId: c.tabId, title: c.title, duration: c.duration, previewCacheKey: c.previewCacheKey || null, previewKind: c.previewKind || null, previewMime: c.previewMime || null, pageUrl: c.pageUrl, metadata: (T = c.metadata) != null && T.fastplayProofSeed ? { fastplayProofSeed: c.metadata.fastplayProofSeed } : null, pageTitle: c.pageTitle, type: c.type, isLive: c.isLive, isEncrypted: c.isEncrypted, isDrm: c.isDrm, isBlob: c.isBlob, isTelegramProgressive: c.isTelegramProgressive, encryptionType: c.encryptionType, standardizedResolution: u == null ? void 0 : u.standardizedResolution, hasVideo: !!(u && u.videoContainer), hasAudio: !!(u != null && u.audioContainer || d.length > 0), hasSubtitles: p.length > 0, trackCounts: { video: u && u.videoContainer ? 1 : 0, audio: d.length || (u != null && u.audioContainer ? 1 : 0), subs: p.length } }, b = a.startsWith("extract-"), v = !u && d.length + p.length > 1;
+  if (b || v) {
+    if (a === "extract-audio" && g.length === 0) return { error: "NO_AUDIO_SOURCE", message: "No audio selected for extraction" };
+    if (a === "extract-subs" && h.length === 0) return { error: "NO_SUBTITLE_SOURCE", message: "No subtitles selected for extraction" };
+    let C = [];
+    return a !== "extract-subs" && g.forEach((x) => C.push(Hf(c, x, "audio", a, w, y))), a !== "extract-audio" && h.forEach((x) => C.push(Hf(c, x, "subs", a, w, y))), C.length === 1 ? C[0] : C;
+  }
+  let S = av(u, d, p), I = eo({ type: c.type, container: sv(c, u, d, p), outputMode: S, videoTrack: u, audioTracks: d, subsTracks: p, finalContainer: s });
+  return { command: "download", mediaId: c.mediaId, tabId: c.tabId, ...c.type === "direct" && c.mediaType ? { mediaType: c.mediaType } : {}, trackId: (u == null ? void 0 : u.trackId) || null, type: c.type, isLive: !!c.isLive, duration: c.duration, filename: (c.title || "video").replace(/[<>:"/\\|*]/g, "_"), container: I.container, finalContainer: I.container, outputMode: S, sourceAdapter: c.sourceAdapter || null, headers: c.headers, videoTrack: u, audioTracks: d, subsTracks: p, audioOnly: S === "audio", subsOnly: S === "subs", ignoreHierSidx: !!c.ignoreHierSidx, needsProgressiveFetching: !!c.needsProgressiveFetching, videoData: w, customDecryptionKey: c.customDecryptionKey || null, customIv: c.customIv || null, choosePath: a === "download-as", sourceAudioBitrate: ((E = c.mediaMetadata) == null ? void 0 : E.audioBitrate) || null };
+}
+function Hf(e, t, n, r, o, i) {
+  var u;
+  let s = V(n === "audio" ? "labelAudio" : "labelSubtitles").toLowerCase(), a = (e.title || "video").replace(/[<>:"/\\|*]/g, "_"), c = i ? `${a}_${s}` : a, l = n;
+  return { command: "download", mediaId: e.mediaId, tabId: e.tabId, trackId: t.trackId, type: e.type, isLive: !!e.isLive, duration: e.duration, filename: c, container: n === "audio" ? t.audioContainer || "mp3" : t.subtitleContainer || "srt", finalContainer: n === "audio" ? t.audioContainer || "mp3" : t.subtitleContainer || "srt", outputMode: l, sourceAdapter: e.sourceAdapter || null, headers: e.headers, audioOnly: l === "audio", subsOnly: l === "subs", ignoreHierSidx: !!e.ignoreHierSidx, needsProgressiveFetching: !!e.needsProgressiveFetching, videoData: { ...o, title: c, hasVideo: false, hasAudio: n === "audio", hasSubtitles: n === "subs", trackCounts: { video: 0, audio: n === "audio" ? 1 : 0, subs: n === "subs" ? 1 : 0 } }, customDecryptionKey: e.customDecryptionKey || null, customIv: e.customIv || null, [n === "audio" ? "audioTracks" : "subsTracks"]: [t], choosePath: r === "download-as", sourceAudioBitrate: ((u = e.mediaMetadata) == null ? void 0 : u.audioBitrate) || null };
+}
+function sv(e, t, n, r) {
+  return t ? t.videoContainer || t.audioContainer || t.subtitleContainer || (e.type === "direct" ? "mkv" : "mp4") : n.length > 0 ? n[0].audioContainer || "mp3" : r.length > 0 ? r[0].subtitleContainer || "srt" : e.type === "direct" ? "mkv" : "mp4";
+}
+function av(e, t, n) {
+  return e ? e.videoContainer ? "video" : e.audioContainer ? "audio" : e.subtitleContainer ? "subs" : "video" : t.length > 0 ? "audio" : n.length > 0 ? "subs" : "video";
+}
 var li = /* @__PURE__ */ new Map(), Fr = /* @__PURE__ */ new Map(), nn = null, PS = ["origin", "referer", "user-agent", "cookie", "accept", "accept-language", "content-type", "authorization", "proxy-authorization", "vet", "vpsid", "vst", "sec-fetch-dest", "sec-fetch-mode", "sec-fetch-site", "sec-fetch-storage-access", "sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform"];
 function aa(e) {
   e && (li.delete(e), `${e}`);
@@ -2942,5 +3303,5 @@ function sa(e) {
 function ca(e) {
   e && Fr.delete(e);
 }
-root.MvdCore = { parseHls: Fs, parseDash: td, fastplaySeed: Sl, abyssDatas: yd, abyssDecode: wd, abyssMedia: bd, abyssItem: vd, isTokividFrame: Yd, tokividPlaylist: Qd, isLoadvidResolve: If, isCodedamnApi: xs, isBoomstreamKey: Pu, isAv01Access: Ou, av01AccessId: Rs, isReelyKey: Tu, fetchHexKey: kn, muchohentaiKey: Cu, reelyKey: Au, av01AppendQuery: $u, tabScopedKey: To, cachedData: Dt, cachedValue: En, codedamnKey: Uu, boomstreamKey: Nu, resolveKey: Lt, rememberBody: Rf, takeBody: sa, forgetBody: aa, forgetBodyB: ca, codedamnRequest: Cs, mp4Proxy: Ob, boomstreamCacheKey: iy, fetchLikePage: P, isAbyssFrame: gd, keepsManifestText: Ps };
+root.MvdCore = { parseHls: Fs, parseDash: td, fastplaySeed: Sl, abyssDatas: yd, abyssDecode: wd, abyssMedia: bd, abyssItem: vd, isTokividFrame: Yd, tokividPlaylist: Qd, isLoadvidResolve: If, isCodedamnApi: xs, isBoomstreamKey: Pu, isAv01Access: Ou, av01AccessId: Rs, isReelyKey: Tu, fetchHexKey: kn, muchohentaiKey: Cu, reelyKey: Au, av01AppendQuery: $u, tabScopedKey: To, cachedData: Dt, cachedValue: En, codedamnKey: Uu, boomstreamKey: Nu, resolveKey: Lt, rememberBody: Rf, takeBody: sa, forgetBody: aa, forgetBodyB: ca, codedamnRequest: Cs, mp4Proxy: Ob, boomstreamCacheKey: iy, fetchLikePage: P, isAbyssFrame: gd, keepsManifestText: Ps, downloadRequest: zf, outputPlan: cd, wasmJob: mw, engineFor: Ge, containerFor: eo, codecFamily: yt };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

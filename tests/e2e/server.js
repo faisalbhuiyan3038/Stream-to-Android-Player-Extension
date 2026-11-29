@@ -185,6 +185,24 @@ ${ORIGIN}/multi-hls/high.m3u8
         .replace(/^(seg\d+\.m4s)$/, `${ORIGIN}/hls-real/$1?q=${multiMatch[1]}`)).join('\n'));
     }
 
+    // The fixture with one segment that never loads (seg5 → 404)
+    if (url === '/gap-hls/index.m3u8') {
+      const src = fs.readFileSync(path.join(__dirname, 'fixtures', 'hls', 'index.m3u8'), 'utf8');
+      return m3u8(src.split(/\r?\n/).map(l => l.replace('URI="init.mp4"', `URI="${ORIGIN}/hls-real/init.mp4"`)
+        .replace(/^(seg\d+\.m4s)$/, (m, f) => (f === 'seg5.m4s' ? `${ORIGIN}/gap-hls/gone/${f}` : `${ORIGIN}/hls-real/${f}`))).join('\n'));
+    }
+    if (url.startsWith('/gap-hls/gone/')) return send(404, 'text/plain', 'gone');
+
+    // A live stream: a sliding window of 4 of the fixture's 2 s segments (looping), one more every
+    // 2 s since the first request, no #EXT-X-ENDLIST
+    if (url === '/live-hls/index.m3u8') {
+      const t0 = log.liveStart = log.liveStart || Date.now();
+      const n = Math.floor((Date.now() - t0) / 2000);
+      const lines = ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-TARGETDURATION:2', `#EXT-X-MEDIA-SEQUENCE:${n}`, `#EXT-X-MAP:URI="${ORIGIN}/hls-real/init.mp4"`];
+      for (let i = n; i < n + 4; i++) lines.push('#EXTINF:2.0,', `${ORIGIN}/hls-real/seg${i % 12}.m4s?live=${i}`);
+      return m3u8(lines.join('\n') + '\n');
+    }
+
     // Signed links that expire (reported: a separate-audio HLS failed with 404 at 40-60 %).
     // Every playlist request issues a new token; a token stops working once 18 media requests
     // have been served after it was issued, then the segment answers 404. Reading the playlist

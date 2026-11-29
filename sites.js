@@ -540,6 +540,13 @@
   let mvdRuleSeq = 0;
   const reEscape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const awaiting = new Map(); // tabId → [{ url, item, kind }] streams waiting for a key / query
+  const jobItems = new Map(); // `${tabId}|${mediaId}` → vid-downloader media item (Engine B jobs)
+  const MVD_DEFAULTS = {
+    audioContainerPreference: 'best', liveRecordingContainerPreference: 'mkv', addMediaTypeSuffixToExtractedFilenames: true,
+    preferredResolution: 'best', preferredAudioLanguage: 'none', browserDownloadsSubfolder: '', alwaysAskSaveLocation: false,
+    minFileSizeFilter: 200 * 1024, extendDetection: true, preferCoapp: false, maxConcurrentDownloads: 3
+  };
+  const MVD_MESSAGES = { labelAudio: 'Audio', labelSubtitles: 'Subtitles', drmProtectedUnavailable: 'DRM-protected media – download not available' };
   root.MvdGlue = {
     // bg:1367 Zn(): headers for one exact URL (the background's own fetch) → rule id
     async Zn(url, headers) {
@@ -562,6 +569,16 @@
       if (id == null || !browser.declarativeNetRequest) return false;
       try { await browser.declarativeNetRequest.updateSessionRules({ removeRuleIds: [id] }); return true; } catch { return false; }
     },
+    // bg Q(): vid-downloader's media store → the items Engine B jobs are built from (engineBJob)
+    Q(tabId, mediaId) { return jobItems.get(`${tabId}|${mediaId}`) || null; },
+    // bg A.get(): its settings → its defaults, with this extension's choices where it has them
+    setting(key) {
+      const mine = { audioContainerPreference: settings.audioContainerPreference, liveRecordingContainerPreference: settings.liveRecordingContainerPreference, addMediaTypeSuffixToExtractedFilenames: settings.addMediaTypeSuffix };
+      if (mine[key] !== undefined) return mine[key];
+      return MVD_DEFAULTS[key];
+    },
+    // bg V(): its i18n messages (English)
+    V(key) { return MVD_MESSAGES[key] || ''; },
     // bg ut(): the request headers captured for a request id (lower-case map)
     ut(requestId) { return headerMap(recentRequestHeaders.get(requestId) || null); },
     // bg:3862 Is(): key / query data from a site endpoint patches the streams waiting for it
@@ -763,6 +780,86 @@
     return true;
   }
 
+  // ── Engine B jobs (vid-downloader's ffmpeg wasm, run by the download page) ──
+  // The download page asks for a job for what the user chose; vid-downloader's own code parses
+  // the stream (its HLS/DASH pipeline, keys, rewrites), builds the request (bg zf), the output plan
+  // (bg cd: container mp4 → webm → mkv by codec, audio presets, live container) and the worker job
+  // (bg mw: ffmpeg arguments, inline inputs). choice: { height, bandwidth, language, mode }
+  // mode: 'download' | 'extract-audio' | 'extract-subs'
+  function pickVideo(list, choice) {
+    if (!list.length) return null;
+    const h = Number(choice.height) || 0;
+    const bw = Number(choice.bandwidth) || 0;
+    if (!h && !bw) return list[0]; // vid-downloader sorts best first
+    const score = t => Math.abs((Number(t.height) || 0) - h) * 1e7 + Math.abs((Number(t.bandwidth) || 0) - bw) / 1e3;
+    return list.slice().sort((a, b) => score(a) - score(b))[0];
+  }
+  function pickAudio(list, choice) {
+    if (!list.length) return [];
+    const lang = String(choice.language || '').toLowerCase();
+    const label = String(choice.audioLabel || '').toLowerCase();
+    const byLang = lang && list.find(a => String(a.language || a.lang || '').toLowerCase() === lang || String(a.language || '').toLowerCase().split('-')[0] === lang.split('-')[0]);
+    const byLabel = label && list.find(a => String(a.name || a.label || '').toLowerCase() === label);
+    return [byLabel || byLang || list.find(a => a.isDefault) || list[0]];
+  }
+
+  async function engineBJob(m) {
+    const C = root.MvdCore;
+    if (!C) throw new Error('Engine B is not available');
+    const url = String(m.url || '');
+    const tabId = Number.isInteger(m.tabId) ? m.tabId : -1;
+    let stream = null;
+    for (const [t, list] of detectedStreams) {
+      const s = list.find(x => x.url === url);
+      if (s && (tabId < 0 || t === tabId)) { stream = s; break; }
+    }
+    const headers = headerMap(m.headers || (stream && stream.headers) || null);
+    const inline = m.inline ? (inlineManifests.get(String(m.inline)) || null) : null;
+    const type = /\.mpd(?:[?#]|$)/i.test(url) || (stream && stream.type === 'mpd') ? 'dash'
+      : /\.m3u8?(?:[?#]|$)/i.test(url) || (stream && stream.type === 'm3u8') || (inline && /mpegurl/.test(inline.mime)) ? 'hls' : 'direct';
+    const mediaId = hashStr(`${url}|${Date.now()}`);
+    const base = {
+      url, normalizedUrl: norm(url), headers, tabId: tabId >= 0 ? tabId : 0, mediaId, pageUrl: (stream && stream.pageUrl) || '', initiator: (stream && stream.pageUrl) || '',
+      title: m.title || (stream && (stream.title || stream.pageTitle)) || 'video', pageTitle: (stream && stream.pageTitle) || '', metadata: { initiator: (stream && stream.pageUrl) || '' },
+      manifestContent: inline ? inline.text : null, type
+    };
+    let item;
+    if (type === 'hls') {
+      const r = await C.parseHls(base);
+      if (!r || r.status !== 'success') throw new Error(`Engine B could not read the playlist (${(r && (r.error || r.status)) || 'unknown'})`);
+      item = { ...base, ...r, type: 'hls', url: r.url || url, mediaId, tabId: base.tabId };
+    } else if (type === 'dash') {
+      const r = await C.parseDash(base);
+      if (!r || r.status === 'fetch-failed' || r.status === 'parse-error' || r.status === 'rate-limited') throw new Error(`Engine B could not read the manifest (${(r && (r.error || r.status)) || 'unknown'})`);
+      item = { ...base, ...r, type: 'dash', url, mediaId, tabId: base.tabId };
+    } else {
+      const ext = DetectRules.extOf(url) || 'mp4';
+      const container = ['webm', 'mkv', 'mov', 'flv', 'ogg', 'ts'].includes(ext) ? ext : 'mp4';
+      item = { ...base, type: 'direct', tracks: { video: [{ trackId: `${mediaId}-v`, url, normalizedUrl: norm(url), type: 'direct', videoContainer: container, audioContainer: container === 'webm' ? 'webm' : 'm4a' }], audio: [], subs: [] } };
+    }
+    if (item.isDrm) throw new Error('This stream is DRM-protected and cannot be downloaded.');
+    jobItems.set(`${item.tabId}|${mediaId}`, item);
+    if (jobItems.size > 20) jobItems.delete(jobItems.keys().next().value);
+    const tracks = item.tracks || { video: [], audio: [], subs: [] };
+    const choice = m.choice || {};
+    const mode = choice.mode || 'download';
+    const video = mode === 'extract-audio' ? null : pickVideo(tracks.video || [], choice);
+    // HLS renditions have their own playlist; DASH tracks are streams of the one manifest (no url)
+    const audio = pickAudio((tracks.audio || []).filter(a => type !== 'hls' || a.url), choice);
+    let request = C.downloadRequest({
+      mediaId, tabId: item.tabId, videoTrackId: video ? video.trackId : null,
+      audioTrackIds: audio.map(a => a.trackId), subsTrackIds: [], mode
+    });
+    if (Array.isArray(request)) request = request[0];
+    if (!request || request.error) throw new Error((request && request.message) || 'Nothing to download');
+    const downloadId = `dl-${mediaId}`;
+    request = { ...request, downloadId, filename: m.filename || request.filename };
+    const plan = C.outputPlan(request, { get: k => root.MvdGlue.setting(k) });
+    request = { ...request, ...plan, downloadId };
+    const job = await C.wasmJob(request, null);
+    return { job, container: plan.container, filename: plan.filename, isLive: !!item.isLive, duration: item.duration || null, type };
+  }
+
   // ── entry points used by background.js ─────────────────────────────────────
   // A response the background saw (onHeadersReceived). Returns true when a site handler took
   // it (the generic detection is then skipped, as in vid-downloader's kf()).
@@ -869,7 +966,7 @@
   }
 
   root.SiteHandlers = {
-    handleResponse, handleCommand, clearTab, siteFetch, headerMap, yasyadongCandidate, processHls, applyHlsResult, withQuery, rememberRequestBody, handleFrame,
+    handleResponse, handleCommand, clearTab, siteFetch, headerMap, yasyadongCandidate, processHls, applyHlsResult, withQuery, rememberRequestBody, handleFrame, engineBJob,
     // exported for the content-script commands and the unit tests
     vimeoCandidates, bilibiliCandidate, iqiyiCandidates, playlistFromPng, unwrapMp4Proxy, vkFind, hashStr,
     NETWORK

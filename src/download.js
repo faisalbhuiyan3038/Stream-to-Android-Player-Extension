@@ -10,6 +10,7 @@ import { segmentKey, parseRange } from './stream-cache.mjs';
 import { loadFolderPref, saveFolderPref, usableFolder } from './folder-pref.mjs';
 import { registerCacheScheme } from './cache-shaka.mjs';
 import { saveBlob, showDownload, canTrackDownloads } from './save-file.mjs';
+import { prepareJob, runJob, outputFile, removeOutput, sweepOutputs } from './engine-b.mjs';
 
 const $ = id => document.getElementById(id);
 const url = getVideoUrl(window.location);
@@ -340,6 +341,15 @@ async function main() {
   setupFolderOption();
   const settings = await readSettings();
   pageSettings = settings;
+  // the engine chosen last time; a player's Save always uses this page's own engine (its cache)
+  $('engine').value = ['auto', 'a', 'b'].includes(settings.downloadEngine) ? settings.downloadEngine : 'auto';
+  if (params.get('cache')) { $('engine').value = 'a'; $('engine').disabled = true; }
+  $('engine').onchange = () => { rememberEngine($('engine').value); $('mode-field').hidden = $('engine').value === 'a'; };
+  $('mode-field').hidden = $('engine').value === 'a';
+  $('mode').onchange = () => {
+    // audio only is ffmpeg's
+    if ($('mode').value !== 'download' && $('engine').value === 'a') $('engine').value = 'b';
+  };
   const parallel = bufferingSettings(settings, { mobile }).parallel;
   let controller = null;
 
@@ -363,6 +373,11 @@ async function main() {
       state.state = 'downloading';
       lockSubtitleChoices();
       try {
+        if (engineChoice() === 'b' || $('mode').value !== 'download') {
+          $('engine').disabled = true;
+          $('mode').disabled = true;
+          return await runEngineB({ choice: { mode: $('mode').value } });
+        }
         const subs = await loadChosenSubtitles({ signal: controller.signal, parallel });
         const result = await downloadFile(url, {
           store,
@@ -375,6 +390,9 @@ async function main() {
         });
         await finish(result, $('name').value, result.type, subs, true);
       } catch (e) {
+        if (engineChoice() === 'auto' && state.engine !== 'b' && worthEngineB(e) && !controller.signal.aborted) {
+          try { return await runEngineB({ choice: { mode: 'download' }, reason: `The fast engine failed (${e.message}).` }); } catch (e2) { e = e2; }
+        }
         if (folder) folder.store.destroy();
         fail(e);
       }
@@ -403,8 +421,16 @@ async function main() {
     video: v.video ? { id: v.video.id, mime: v.video.mimeType, codecs: v.video.codecs } : null,
     audio: v.audio ? { id: v.audio.id, mime: v.audio.mimeType, codecs: v.audio.codecs } : null
   }));
-  if (info.live) return fail(new Error('This is a live stream; live streams cannot be downloaded.'));
   if (info.drm) return fail(new Error('This stream is DRM-protected and cannot be downloaded.'));
+  // live: recorded by ffmpeg (Engine B) until Stop
+  if (info.live) {
+    state.live = true;
+    $('engine').value = 'b';
+    $('engine').disabled = true;
+    $('start').textContent = 'Record';
+    $('warning').hidden = false;
+    $('warning').textContent = 'This is a live stream: it is recorded from now until you press "Stop and save".';
+  }
 
   $('name').value = safeFileName(partial ? `${title || 'video'} (part)` : (title || 'video'), 'mp4');
   if (partial) {
@@ -497,6 +523,27 @@ async function main() {
     $('cancel').hidden = false;
     $('progress').hidden = false;
     state.state = 'downloading';
+    $('engine').disabled = true;
+    $('mode').disabled = true;
+    // what the user picked, for Engine B (it parses the stream itself)
+    const chosenVideo = info.videos.find(x => String(x.id) === quality.value);
+    const chosenAudio = info.audios.find(x => String(x.id) === audioSel.value);
+    const choiceB = {
+      height: chosenVideo ? chosenVideo.height : 0, bandwidth: chosenVideo ? chosenVideo.bandwidth : 0,
+      language: chosenAudio && chosenAudio.language !== 'und' ? chosenAudio.language : '', audioLabel: chosenAudio ? chosenAudio.label : '',
+      mode: $('mode').value
+    };
+    if (state.live || engineChoice() === 'b' || $('mode').value !== 'download') {
+      try {
+        player.destroy().catch(() => {});
+        return await runEngineB({ choice: choiceB, duration: info.duration, live: !!state.live });
+      } catch (e) {
+        if (folder) folder.store.destroy();
+        fail(e.message === 'Cancelled' ? new Error('Cancelled.') : e);
+        if (e.message === 'Cancelled') state.state = 'cancelled';
+        return;
+      }
+    }
     try {
       let text = [];
       if (chosenSubtitles().length) {
@@ -533,12 +580,89 @@ async function main() {
       setStatus('Putting the MP4 together…');
       await finish(result, $('name').value, 'video/mp4', text, $('subs-files').checked);
     } catch (e) {
+      const cancelled = !state.switchToB && (e.message === 'Cancelled' || (controller && controller.signal.aborted));
+      if (state.switchToB || (!cancelled && engineChoice() === 'auto' && state.engine !== 'b' && worthEngineB(e))) {
+        try {
+          player.destroy().catch(() => {});
+          return await runEngineB({ choice: choiceB, duration: info.duration, reason: `The fast engine could not finish (${e.message}).` });
+        } catch (e2) { e = e2; }
+      }
       if (folder) folder.store.destroy();
       fail(e.message === 'Cancelled' || (controller && controller.signal.aborted) ? new Error('Cancelled.') : e);
       if (controller && controller.signal.aborted) state.state = 'cancelled';
     }
   };
   $('cancel').onclick = () => controller && controller.abort();
+}
+
+// ─── Engine B (vid-downloader's ffmpeg) ───────────────────────────────────────
+// The engine select is remembered (settings.downloadEngine). Automatic = this page's own
+// downloader (Engine A), and ffmpeg (Engine B) when A cannot do the stream or fails. A player's
+// Save uses A (it reads the player's cache). Audio only and live recordings are B's.
+async function rememberEngine(value) {
+  try {
+    const api = globalThis.browser || globalThis.chrome;
+    const r = await api.storage.local.get('settings');
+    await api.storage.local.set({ settings: { ...((r && r.settings) || {}), downloadEngine: value } });
+  } catch { /* not remembered */ }
+}
+function engineChoice() {
+  return $('engine').value || 'auto';
+}
+// A failure A could not get past that B may: anything except a cancel or DRM
+function worthEngineB(e) {
+  const msg = String((e && e.message) || e || '');
+  return !/^Cancelled/.test(msg) && !/DRM/.test(msg);
+}
+let engineBOutput = null; // OPFS file name of the last Engine B result (removed once saved)
+window.addEventListener('pagehide', () => { if (engineBOutput) removeOutput(engineBOutput); });
+sweepOutputs();
+
+// choice: { height, bandwidth, language, audioLabel, mode }, duration: expected (for progress)
+async function runEngineB({ choice = {}, duration = 0, live = false, reason = '' } = {}) {
+  state.engine = 'b';
+  state.engineReason = reason;
+  setStatus(`${reason ? `${reason} Trying ffmpeg… ` : ''}Preparing the ffmpeg download…`);
+  $('missing').hidden = true;
+  const nameField = $('name').value && $('name').value.trim() ? $('name').value.trim() : 'video.mp4';
+  const stem = nameField.replace(/\.[^.]+$/, '');
+  const prep = await prepareJob({ url, inline: params.get('inline') || '', title: stem, choice });
+  const container = prep.container || 'mp4';
+  const fileName = `${stem}${choice.mode === 'extract-audio' && pageSettings.addMediaTypeSuffix !== false ? '_audio' : ''}.${container}`;
+  const total = Number(prep.duration || duration) || 0;
+  state.engineB = { container, type: prep.type, live: !!(live || prep.isLive) };
+  const run = runJob(prep.job, {
+    onProgress: (p) => {
+      state.engineBProgress = p;
+      if (total && p.seconds != null) { $('progress').max = total; $('progress').value = Math.min(total, p.seconds); }
+      const parts = [p.seconds != null ? clock(p.seconds) + (total ? ` of ${clock(total)}` : '') : '', p.bytes ? mb(p.bytes) : '', p.segments ? `${p.segments} pieces` : ''].filter(Boolean);
+      setStatus(`${state.engineB.live ? 'Recording' : 'ffmpeg'} · ${parts.join(' · ')}`);
+    }
+  });
+  $('cancel').hidden = false;
+  $('cancel').onclick = () => { state.state = 'cancelled'; run.cancel(); };
+  if (state.engineB.live) {
+    $('stop').hidden = false;
+    $('stop').onclick = () => { $('stop').disabled = true; setStatus('Finishing the recording…'); run.stop(); };
+  }
+  const res = await run.done;
+  $('stop').hidden = true;
+  state.engineBResult = { success: res.success, totalBytes: res.totalBytes, isPartial: !!res.isPartial, message: res.message || '', code: res.code };
+  if (state.state === 'cancelled' || (res.canceled && !state.engineB.live)) {
+    if (res.opfsFileName) removeOutput(res.opfsFileName);
+    throw new Error('Cancelled');
+  }
+  if (!res.opfsFileName || !(res.totalBytes > 300)) {
+    const tail = (res.stderr || '').trim().split(/\r?\n/).slice(-3).join(' · ');
+    throw new Error(`ffmpeg could not download this stream (${res.message || 'no output'})${tail ? `: ${tail}` : ''}`);
+  }
+  engineBOutput = res.opfsFileName;
+  const file = await outputFile(res.opfsFileName);
+  const mime = container === 'mp4' ? 'video/mp4' : container === 'webm' ? 'video/webm' : container === 'm4a' ? 'audio/mp4' : container === 'mp3' ? 'audio/mpeg' : 'video/x-matroska';
+  const blob = file.type ? file : new Blob([file], { type: mime });
+  // honest result (vid-downloader bg:7923): stopped early or shorter than the stream
+  const partialNote = res.isPartial && !state.engineB.live ? 'ffmpeg stopped before the end: the file is incomplete.' : '';
+  await finish({ blob, size: blob.size, duration: 0, tracks: [], engine: 'b', partialNote }, fileName, mime, [], false);
 }
 
 // Pieces that failed after every retry: Retry them, or save without that stretch (left out of
@@ -552,6 +676,7 @@ function askAboutMissing({ count, total, seconds, error }) {
     const answer = (a) => { $('missing').hidden = true; state.state = 'downloading'; resolve(a); };
     $('missing-retry').onclick = () => answer('retry');
     $('missing-save').onclick = () => answer('save');
+    $('missing-engine-b').onclick = () => { state.switchToB = true; answer('cancel'); };
     $('cancel').addEventListener('click', () => answer('cancel'), { once: true });
   });
 }
@@ -599,7 +724,9 @@ async function finish(result, name, type, subtitles = [], srtFiles = false) {
     state.subtitleErrors.length ? `skipped ${state.subtitleErrors.join('; ')}` : ''
   ].filter(Boolean).join(' · ');
   setStatus(`Saved ${fileName} to ${folder ? 'the folder you chose' : pageSettings.askWhereToSave && canTrackDownloads() ? 'the place you choose' : 'your downloads'} (${mb(result.size)}${result.duration ? `, ${clock(result.duration)}` : ''}).${subNote ? ` Subtitles: ${subNote}.` : ''}${result.missing ? ` ${result.missing.count} piece${result.missing.count > 1 ? 's' : ''} left out (about ${clock(Math.max(1, result.missing.seconds))}).` : ''}`, result.missing ? 'warning' : 'done');
-  $('warning').hidden = true;
+  $('warning').hidden = !result.partialNote;
+  if (result.partialNote) $('warning').textContent = result.partialNote;
+  state.engine = result.engine || state.engine || 'a';
   // a folder save is complete on disk and its parts are gone: nothing to save again from
   if (!folder) armSaveAgain(() => { save(result, fileName, type); state.saves++; }, result.size);
   state.saves = 1;

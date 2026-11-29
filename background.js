@@ -136,7 +136,11 @@ let settings = {
   cacheLimitGB: 0,        // 0 = automatic (8 GB desktop, 3 GB phone)
   downloadMethod: 'browser', // ⬇️: 'browser' = built-in MP4 downloader (download.html), 'native' = yt-dlp/ffmpeg via the native host
   minFileSizeKB: 200,     // direct media files smaller than this are not listed (vid-downloader minFileSizeFilter; 0 = all)
-  extendDetection: true   // look at the first bytes of answers with a generic type (text/plain, octet-stream, …) (detect.js)
+  extendDetection: true,  // look at the first bytes of answers with a generic type (text/plain, octet-stream, …) (detect.js)
+  downloadEngine: 'auto', // download page: 'auto' (A, then B when A fails) | 'a' | 'b' (vid-downloader's ffmpeg)
+  audioContainerPreference: 'best', // Engine B audio extraction: 'best' (copy) | 'mp3' | 'm4a'
+  liveRecordingContainerPreference: 'mkv', // Engine B live recordings: 'mkv' | 'fmp4' | 'mp4'
+  addMediaTypeSuffix: true // "<title>_audio" / "<title>_subtitles" for extracted files
 };
 
 // Load settings on startup
@@ -1695,6 +1699,14 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!ours || !message.url) return false;
     saveFromPlayer(sender.tab.id, message)
       .then(res => sendResponse(res), e => sendResponse({ success: false, error: e.message }));
+    return true;
+  } else if (message.type === 'engineBJob') {
+    // the download page wants vid-downloader's ffmpeg job for the user's choice (sites.js)
+    const ours = sender.url && sender.url.startsWith(browser.runtime.getURL(''));
+    if (!ours) return false;
+    Promise.all([inlineReady, storageReady, settingsReady])
+      .then(() => SiteHandlers.engineBJob(message))
+      .then(r => sendResponse({ success: true, ...r }), e => sendResponse({ success: false, error: e.message || String(e) }));
     return true;
   } else if (message.type === 'getInlineManifest') {
     const ours = sender.url && sender.url.startsWith(browser.runtime.getURL(''));

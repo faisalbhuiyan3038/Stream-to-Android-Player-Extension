@@ -28,6 +28,24 @@
       <p id="estimate" class="muted"></p>
     </div>
 
+    <div id="engine-row" class="field">
+      <label class="field" id="engine-field">
+        <span>Download engine</span>
+        <select id="engine">
+          <option value="auto">Automatic: fast engine, then ffmpeg if it fails</option>
+          <option value="a">Fast (parallel pieces, MP4)</option>
+          <option value="b">ffmpeg (any format, live recording)</option>
+        </select>
+      </label>
+      <label class="field" id="mode-field">
+        <span>Save</span>
+        <select id="mode">
+          <option value="download">Video</option>
+          <option value="extract-audio">Audio only</option>
+        </select>
+      </label>
+    </div>
+
     <div id="subs-field" class="field" hidden>
       <span>Subtitles</span>
       <div id="subs-list" class="checks"></div>
@@ -49,11 +67,13 @@
       <div class="buttons">
         <button id="missing-retry" type="button" class="primary">Retry failed pieces</button>
         <button id="missing-save" type="button">Save anyway</button>
+        <button id="missing-engine-b" type="button">Try ffmpeg instead</button>
       </div>
     </div>
 
     <div class="buttons">
       <button id="start" type="button" class="primary" disabled>Download MP4</button>
+      <button id="stop" type="button" hidden>Stop and save</button>
       <button id="cancel" type="button" hidden>Cancel</button>
       <button id="again" type="button" hidden>Save again</button>
       <button id="show-file" type="button" hidden>Show file</button>

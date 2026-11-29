@@ -783,7 +783,7 @@ const boxTypes = buf => {
 };
 
 // Opens download.html for `mediaUrl`, presses Download, returns { state, file (Buffer), name }
-async function downloadVia(mediaUrl, title = 'Test Clip', extra = '') {
+async function downloadVia(mediaUrl, title = 'Test Clip', extra = '', before = null) {
   const page = await ctx.newPage();
   await page.goto(`chrome-extension://${extId}/download.html?url=${encodeURIComponent(mediaUrl)}&title=${encodeURIComponent(title)}${extra}`);
   const ready = await until(() => page.evaluate(() => window._download && ['ready', 'error'].includes(window._download.state) && window._download), { timeout: 20000 });
@@ -793,7 +793,10 @@ async function downloadVia(mediaUrl, title = 'Test Clip', extra = '') {
     await until(() => page.evaluate(() => window._download.folderPrefLoaded));
     await page.uncheck('#to-folder');
   }
-  const [download] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.click('#start')]);
+  if (before) await before(page);
+  const [download] = await Promise.all([page.waitForEvent('download', { timeout: /mux\.dev/.test(mediaUrl) ? 400000 : 60000 }), page.click('#start')]).catch(async (e) => {
+    throw new Error(`${e.message} — page state: ${JSON.stringify(await page.evaluate(() => window._download).catch(() => null))}`);
+  });
   const file = path.join(os.tmpdir(), `sap-dl-${Date.now()}-${download.suggestedFilename()}`);
   await download.saveAs(file);
   // saved through the downloads API: Playwright names every download by a GUID (its download
@@ -870,6 +873,106 @@ test('inline manifests: a site-provided playlist with its key downloads and play
   assert.ok(played, 'the inline playlist did not play');
   await player.close();
   await page.close();
+});
+
+// Engine B: vid-downloader's ffmpeg (wasm) in a worker of the download page
+test('Engine B (ffmpeg): HLS with a separate audio playlist becomes one playable file', async () => {
+  try {
+    const { state, data } = await downloadVia(`${ORIGIN}/sep-audio/master.m3u8`, 'Ffmpeg Clip', '', p => p.selectOption('#engine', 'b'));
+    assert.equal(state.state, 'done', JSON.stringify(state));
+    assert.equal(state.engine, 'b');
+    assert.equal(state.name, 'Ffmpeg Clip.mp4');
+    const media = await probeMedia(data, 'video/mp4');
+    assert.ok(media.duration > 20, JSON.stringify(media));
+    assert.ok(media.videoBytes > 0 && media.audioBytes > 0, JSON.stringify(media));
+  } finally {
+    await setSettings({ downloadEngine: 'auto' });
+  }
+});
+
+test('Engine B: "Audio only" saves the audio track as its own file', async () => {
+  try {
+    const { state, data } = await downloadVia(`${ORIGIN}/sep-audio/master.m3u8`, 'Song', '', p => p.selectOption('#mode', 'extract-audio'));
+    assert.equal(state.state, 'done', JSON.stringify(state));
+    assert.equal(state.engine, 'b');
+    assert.match(state.name, /^Song_audio\.(m4a|mp4|mp3|mka|ogg)$/);
+    const types = boxTypes(data);
+    assert.ok(types.includes('moov') || data.slice(0, 3).toString() === 'ID3', JSON.stringify({ types, size: data.length }));
+    assert.ok(data.length > 20000 && data.length < 400000, `size ${data.length}`);
+  } finally {
+    await setSettings({ downloadEngine: 'auto' });
+  }
+});
+
+test('a piece that never loads: the page asks; "Try ffmpeg instead" saves the file with Engine B', async () => {
+  const page = await ctx.newPage();
+  await page.goto(`chrome-extension://${extId}/download.html?url=${encodeURIComponent(`${ORIGIN}/gap-hls/index.m3u8`)}&title=Gap%20Clip`);
+  await until(() => page.evaluate(() => window._download && window._download.state === 'ready'), { timeout: 20000 });
+  if (await page.isVisible('#folder-field')) { await until(() => page.evaluate(() => window._download.folderPrefLoaded)); await page.uncheck('#to-folder'); }
+  await page.click('#start', { timeout: 5000 }).catch(async (e) => { throw new Error(`${e.message.slice(0, 80)} ${JSON.stringify(await page.evaluate(() => window._download))}`); });
+  const asked = await until(() => page.evaluate(() => window._download.state === 'missing' && window._download.missingAsked), { timeout: 60000 });
+  assert.equal(asked.count, 1);
+  assert.match(await page.textContent('#missing-text'), /1 of 12 pieces could not be loaded/);
+  const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.click('#missing-engine-b')]);
+  const file = path.join(os.tmpdir(), `sap-gap-${Date.now()}.mp4`);
+  await download.saveAs(file);
+  const state = await page.evaluate(() => window._download);
+  const data = fs.readFileSync(file);
+  fs.rmSync(file, { force: true });
+  await page.close();
+  assert.equal(state.state, 'done', JSON.stringify(state));
+  assert.equal(state.engine, 'b');
+  const media = await probeMedia(data, 'video/mp4');
+  assert.ok(media.duration > 15, JSON.stringify(media));
+});
+
+test('live recording (Engine B): Record, Stop and save gives the recorded part', async () => {
+  site.log.liveStart = 0;
+  const page = await ctx.newPage();
+  await page.goto(`chrome-extension://${extId}/download.html?url=${encodeURIComponent(`${ORIGIN}/live-hls/index.m3u8`)}&title=Live%20Show`);
+  const ready = await until(() => page.evaluate(() => window._download && ['ready', 'error'].includes(window._download.state) && window._download), { timeout: 20000 });
+  assert.equal(ready.state, 'ready', JSON.stringify(ready));
+  assert.equal(ready.live, true);
+  assert.equal(await page.textContent('#start'), 'Record');
+  if (await page.isVisible('#folder-field')) { await until(() => page.evaluate(() => window._download.folderPrefLoaded)); await page.uncheck('#to-folder'); }
+  await page.click('#start');
+  await until(() => page.evaluate(() => (window._download.engineBProgress || {}).seconds > 6), { timeout: 40000 });
+  const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.click('#stop')]);
+  const file = path.join(os.tmpdir(), `sap-live-${Date.now()}.mp4`);
+  await download.saveAs(file);
+  const state = await page.evaluate(() => window._download);
+  const data = fs.readFileSync(file);
+  fs.rmSync(file, { force: true });
+  await page.close();
+  assert.equal(state.state, 'done', JSON.stringify(state));
+  assert.equal(state.engine, 'b');
+  const media = await probeMedia(data, state.name.endsWith('.mp4') ? 'video/mp4' : 'video/x-matroska').catch(e => ({ error: e.message }));
+  assert.ok(media.duration > 4, JSON.stringify({ media, name: state.name, size: data.length }));
+});
+
+// File sizes of both engines on the same streams (the user saw ffmpeg's files much smaller)
+test('Engine A and Engine B: file sizes on the same streams', async (t) => {
+  const rows = [];
+  try {
+    for (const [label, u] of [['fMP4 HLS', `${ORIGIN}/hls-real/index.m3u8`], ['separate audio', `${ORIGIN}/sep-audio/master.m3u8`], ['AES-128', `${ORIGIN}/hls-real/enc.m3u8`], ['DASH', `${ORIGIN}/dash-real/manifest.mpd`], ...(process.env.E2E_NETWORK === '1' ? [['MPEG-TS (Mux, internet)', MUX]] : [])]) {
+      // the lowest quality (the same for both): the internet stream is 10 minutes long
+      const pick = engine => async (p) => {
+        await p.selectOption('#engine', engine);
+        const last = await p.$$eval('#quality option', os => (os.length ? os[os.length - 1].value : null));
+        if (last) await p.selectOption('#quality', last);
+      };
+      const a = await downloadVia(u, `A ${label}`, '', pick('a'));
+      const b = await downloadVia(u, `B ${label}`, '', pick('b'));
+      const segBytes = boxTypes(a.data).length;
+      rows.push({ label, a: a.data.length, b: b.data.length, ratio: +(a.data.length / b.data.length).toFixed(3), aBoxes: segBytes, bBoxes: boxTypes(b.data).slice(0, 6).join(' ') });
+      assert.equal(a.state.state, 'done');
+      assert.equal(b.state.state, 'done', JSON.stringify(b.state));
+    }
+  } finally {
+    await setSettings({ downloadEngine: 'auto' });
+  }
+  t.diagnostic(JSON.stringify(rows));
+  for (const r of rows) assert.ok(r.ratio < 1.1, `Engine A file ${r.ratio}x Engine B's for ${r.label}`);
 });
 
 test('download: fMP4 HLS becomes one seekable MP4 (ftyp, moov, sidx, fragments)', async () => {
