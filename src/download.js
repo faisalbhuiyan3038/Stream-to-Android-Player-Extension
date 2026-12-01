@@ -75,12 +75,31 @@ function setStatus(text, kind = '') {
   $('status').textContent = text;
   $('status').className = `status ${kind}`;
 }
+// "Notify when a download finishes" (popup Download tab; on unless switched off)
+function notifyDone(message) {
+  if (pageSettings.downloadDoneNotification === false) return;
+  const api = globalThis.browser || globalThis.chrome;
+  try {
+    Promise.resolve(api.notifications.create({ type: 'basic', iconUrl: api.runtime.getURL('icons/icon128.png'), title: 'Download finished', message: String(message).slice(0, 250) })).catch(() => {});
+  } catch { /* notifications unavailable (Firefox for Android) */ }
+}
+
 function fail(e) {
+  const started = ['downloading', 'missing', 'cancelled'].includes(state.state);
   state.state = 'error';
   state.error = e && e.message ? e.message : String(e);
   setStatus(state.error, 'error');
   $('start').disabled = true;
   $('cancel').hidden = true;
+  if (!started) return;
+  // the controls were locked at Start and the stores/player are gone: retry from a fresh page
+  $('start').textContent = 'Try again';
+  $('start').disabled = false;
+  $('start').onclick = () => {
+    const u = new URL(window.location.href);
+    u.searchParams.delete('autostart');
+    window.location.replace(u.href);
+  };
 }
 const mb = n => `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB`;
 const clock = s => { s = Math.round(s); const h = Math.floor(s / 3600); const m = Math.floor(s % 3600 / 60); return h ? `${h}:${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${m}:${String(s % 60).padStart(2, '0')}`; };
@@ -793,6 +812,7 @@ async function runEngineC({ choice = {}, duration = 0, live = false } = {}) {
   $('progress').value = $('progress').max;
   const left = (started.dropped || []).length ? ` (this ffmpeg lacks ${started.dropped.join(', ')}; left out)` : '';
   setStatus(`Saved ${res.path} (${mb(res.size)}).${left}`, 'done');
+  notifyDone(`Saved ${res.path}`);
   $('show-file').hidden = false;
   $('show-file').onclick = () => revealFile(res.path, (state.hostInfo && state.hostInfo.os) || navigator.platform);
 }
@@ -859,6 +879,7 @@ async function finish(result, name, type, subtitles = [], srtFiles = false) {
   $('warning').hidden = !result.partialNote;
   if (result.partialNote) $('warning').textContent = result.partialNote;
   state.engine = result.engine || state.engine || 'a';
+  notifyDone(`Saved ${fileName}${result.missing ? ` (${result.missing.count} pieces left out)` : ''}`);
   // a folder save is complete on disk and its parts are gone: nothing to save again from
   if (!folder) armSaveAgain(() => { save(result, fileName, type); state.saves++; }, result.size);
   state.saves = 1;

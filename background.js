@@ -142,6 +142,7 @@ let settings = {
   liveRecordingContainerPreference: 'mkv', // Engine B live recordings: 'mkv' | 'fmp4' | 'mp4'
   smartNaming: false,
   maxConcurrentDownloads: 3, // download pages that download at once; the others wait after Start (0 = no limit)     // name streams by the rules of the Smart naming page (vid-downloader's smartNaming)
+  downloadDoneNotification: true, // download page: a system notification when a file is saved
   addMediaTypeSuffix: true, // "<title>_audio" / "<title>_subtitles" for extracted files
   preferredResolution: 'best', // download page preselection: 'best' | height ('1080', '720', …) (vid-downloader km)
   preferredAudioLanguage: 'browser' // download page: 'browser' | 'none' (the stream's default) | a language code

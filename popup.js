@@ -35,6 +35,7 @@ const defaults = {
   cacheLimitGB: 0,
   downloadMethod: 'browser',
   askWhereToSave: false,
+  downloadDoneNotification: true,
   smartNaming: false,
   maxConcurrentDownloads: 3,
   downloadEngine: 'auto',
@@ -106,6 +107,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   document.getElementById('toggle-ask-save').checked = !!settings.askWhereToSave;
   document.getElementById('toggle-ask-save').addEventListener('change', e => saveSettings({ askWhereToSave: e.target.checked }));
+  document.getElementById('toggle-done-notify').checked = settings.downloadDoneNotification !== false;
+  document.getElementById('toggle-done-notify').addEventListener('change', e => saveSettings({ downloadDoneNotification: e.target.checked }));
   document.getElementById('toggle-smart-naming').checked = !!settings.smartNaming;
   document.getElementById('toggle-smart-naming').addEventListener('change', e => saveSettings({ smartNaming: e.target.checked }));
   document.getElementById('edit-naming-rules').addEventListener('click', () => {

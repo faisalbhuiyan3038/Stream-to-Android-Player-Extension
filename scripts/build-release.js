@@ -4,11 +4,11 @@
 // Output: dist/<target>/ (unpacked) and releases/Stream-to-Player-v<ver>-<target>-min.zip
 // Steps: rebuild the player/download bundles from src/ (esbuild, already minified and mangled),
 // then copy the packaged files (the same list as `npm run package`, LICENSE.md included) with
-//   - JavaScript minified and mangled with esbuild: each root script is wrapped in a function scope
-//     (format 'iife'), so every identifier is renamed, top-level ones included. That is safe because
-//     the scripts share nothing by name: shared.js exports only globalThis.StreamShared, the others
-//     use globalThis.browser / StreamShared. Property names are not mangled (chrome.* APIs, message
-//     and storage fields must keep theirs). Tree shaking is off, so nothing is dropped.
+//   - JavaScript minified and mangled with esbuild. Top-level names are kept: the background
+//     scripts share them (sites.js and smart-naming.js use background.js's detectedStreams,
+//     inlineManifests, addCandidate, … by name), so wrapping each script in its own scope would
+//     break them. Property names are not mangled (chrome.* APIs, message and storage fields must
+//     keep theirs). Tree shaking is off, so nothing is dropped.
 //   - A license banner on every script (GPL-3.0: the source must stay available).
 //   - CSS minified with esbuild, HTML comments/indentation removed, manifest written compact.
 // Note for addons.mozilla.org: minified code needs the source code uploaded with the version
@@ -56,8 +56,8 @@ async function processFile(rel, outDir, stats) {
       const result = await esbuild.transform(code, {
         loader: js ? 'js' : 'css',
         minify: true, // whitespace + syntax + identifiers
-        // own function scope per script → top-level names are mangled too
-        ...(js ? { format: 'iife', treeShaking: false, target: 'es2020', banner: BANNER } : {}),
+        // no format: classic scripts keep their top-level names (the background scripts share them)
+        ...(js ? { treeShaking: false, target: 'es2020', banner: BANNER } : {}),
         legalComments: 'none',
         charset: 'utf8'
       });
@@ -89,6 +89,11 @@ async function buildTarget(target) {
   for (const entry of EXTENSION_FILES) {
     if (!fs.existsSync(path.join(rootDir, entry))) throw new Error(`Missing file: ${entry}`);
     for (const rel of walk(entry)) await processFile(rel, outDir, stats);
+  }
+  // sites.js reads these background.js globals by name: they must survive minification
+  const bg = fs.readFileSync(path.join(outDir, 'background.js'), 'utf8');
+  for (const name of ['detectedStreams', 'inlineManifests', 'saveStreams', 'addCandidate']) {
+    if (!new RegExp(`(let|const|var|function) ${name}\\b`).test(bg)) throw new Error(`background.js lost its global "${name}" in minification`);
   }
   const kb = n => `${(n / 1024).toFixed(0)} KB`;
   console.log(`[OK] dist/${target}/  (${kb(stats.before)} → ${kb(stats.after)})`);
