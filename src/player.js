@@ -15,6 +15,7 @@ import { createSaveControl, throttle } from './cache-ui.mjs';
 import { startFileCache, onComplete, saveCached, attachSaver } from './player-cache.mjs';
 import { createAudioFx } from './audio-fx.mjs';
 import { createAudioControl, attachAudioKeys } from './audio-ui.mjs';
+import { isLocalMode, chooseLocalFile } from './local-file.mjs';
 
 // The extension's settings (player pages are extension pages, so storage is available)
 async function readSettings() {
@@ -29,20 +30,24 @@ async function readSettings() {
 
 const isMobile = () => /Android|Mobile/i.test(navigator.userAgent) || matchMedia('(pointer: coarse)').matches;
 
-const videoUrl = getVideoUrl(window.location);
+let videoUrl = getVideoUrl(window.location);
+// A file from this device (?local=1, src/local-file.mjs): { url, title, mime, memoryKey, subtitles }
+let local = null;
 // Quality picked in the stream list (master opened because that variant has separate audio)
 const pageHeight = getPreferredHeight(window.location);
 const errorEl = document.getElementById('error-message');
 const player = document.querySelector('media-player');
 const toast = makeToast(document.getElementById('toast'));
-const title = getTitle(window.location);
-if (title) {
+let title = getTitle(window.location);
+function showTitle() {
+  if (!title) return;
   document.title = title;
   player.setAttribute('title', title);
 }
+showTitle();
 
 // Subtitle files detected on the source page, passed by the background script as ?subs=[{url,label,lang}]
-const subtitles = getSubtitleList(window.location);
+let subtitles = getSubtitleList(window.location);
 
 // Per-subtitle outcome, read by the browser tests: { label, format, via: 'converted'|'failed' }
 window._subtitleStatus = [];
@@ -82,7 +87,16 @@ function getStreamType(url) {
   return 'native'; // mp4, webm, ts, etc.
 }
 
-if (!videoUrl) {
+if (isLocalMode(window.location)) {
+  chooseLocalFile().then((file) => {
+    local = file;
+    videoUrl = file.url;
+    title = file.title;
+    subtitles = file.subtitles;
+    showTitle();
+    start();
+  });
+} else if (!videoUrl) {
   errorEl.textContent = 'No video URL provided.';
   player.style.display = 'none';
 } else {
@@ -110,7 +124,7 @@ async function start() {
   // Whole-video download while watching (FastStream-style, src/stream-cache.mjs): every segment
   // of the playing quality goes to IndexedDB, and hls.js is served from there.
   let cache = null;
-  if (buffering.wholeVideo) {
+  if (buffering.wholeVideo && !local) {
     const update = throttle(c => { if (badge) badge.update(c.progress()); }, 500);
     cache = await openPlayerCache({ maxBytes: buffering.cacheBytes, parallel: buffering.parallel, mobile, onChange: update, masterUrl: videoUrl })
       .catch((e) => { console.warn('Whole-video download unavailable:', e); return null; });
@@ -195,8 +209,9 @@ async function start() {
     }
   }
 
-  // an inline manifest (?inline=) is loaded from a blob: URL, with its type said explicitly
-  player.src = getInlineId(window.location) ? { src: await loadableUrl(window.location, videoUrl), type: manifestMime(videoUrl) } : videoUrl;
+  // an inline manifest (?inline=) or a local file is a blob: URL, so its type is said explicitly
+  player.src = local ? { src: videoUrl, type: local.mime }
+    : getInlineId(window.location) ? { src: await loadableUrl(window.location, videoUrl), type: manifestMime(videoUrl) } : videoUrl;
 
   // Tracks are added once the source can play, so a source change during start-up
   // cannot drop them; then autoplay.
@@ -206,7 +221,7 @@ async function start() {
     const video = player.querySelector('video');
     if (video) {
       // the rate goes through Vidstack's own state, which would otherwise put it back to 1
-      attachPlaybackMemory(video, videoUrl, {
+      attachPlaybackMemory(video, local ? local.memoryKey : videoUrl, {
         memory,
         toast,
         setRate: r => { player.playbackRate = r; },

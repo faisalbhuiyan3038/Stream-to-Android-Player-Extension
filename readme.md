@@ -7,6 +7,8 @@ A browser extension to detect streaming videos (HLS, DASH, MP4) and send them to
 
 ## Changelog
 ### 2.0
+- **Play a file from this device**: popup **Streams** tab → "Play a file from this device" opens your chosen built-in player, which asks for a video (and optional subtitle files: SRT, VTT, ASS, TTML) on your PC or phone. Subtitles, resume position, speed, audio effects and keys work as for streams. MKV plays where the browser itself plays it (Chrome; Firefox 145+ with H.264/AAC).
+
 Merged with the author's download extension (vid-downloader):
 - **Downloads that used to break off now finish**: on streams with a separate audio track, video and audio are fetched side by side, and links that expire during a long download are renewed by reading the playlist again (before, such a download could fail with "HTTP 404" half way). Short server hiccups are retried, broken connections continue where they stopped, and a piece that never loads no longer fails the whole file: the page offers **Retry failed pieces**, **Save anyway** (that stretch is left out of sound and picture alike) or **Try ffmpeg instead**.
 - **Saved without asking**: finished downloads go straight into the browser's download folder, under the video's title, even when the browser is set to ask (popup **Download** tab, "Ask where to save" to get the dialog back). Chrome's own "Ask where to save each file" setting still asks; **Save straight to a folder** never does.

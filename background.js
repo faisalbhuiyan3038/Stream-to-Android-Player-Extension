@@ -1785,6 +1785,12 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .then(ctx => runAction('browser', ctx))
       .then(res => sendResponse(res));
     return true;
+  } else if (message.type === 'openLocalPlayer') {
+    // the selected engine's page picks the file itself (src/local-file.mjs)
+    settingsReady
+      .then(() => browser.tabs.create({ url: browser.runtime.getURL(`${enginePageFor(settings.webPlayerEngine)}?local=1`) }))
+      .then(() => sendResponse({ success: true }), e => sendResponse({ success: false, error: e.message }));
+    return true;
   } else if (message.type === 'openExternalPlayer') {
     buildContext(tabId, message.url, message.streamUrl)
       .then(ctx => runAction('external', ctx))

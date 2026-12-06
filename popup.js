@@ -111,6 +111,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('toggle-done-notify').addEventListener('change', e => saveSettings({ downloadDoneNotification: e.target.checked }));
   document.getElementById('toggle-smart-naming').checked = !!settings.smartNaming;
   document.getElementById('toggle-smart-naming').addEventListener('change', e => saveSettings({ smartNaming: e.target.checked }));
+  // Opens the selected player, which shows a file picker (the popup would close with the dialog)
+  document.getElementById('play-local-file').addEventListener('click', async () => {
+    await browser.runtime.sendMessage({ type: 'openLocalPlayer' }).catch(() => null);
+    window.close();
+  });
   document.getElementById('edit-naming-rules').addEventListener('click', () => {
     browser.tabs.create({ url: browser.runtime.getURL('smart-naming/smart-naming.html') });
     window.close();

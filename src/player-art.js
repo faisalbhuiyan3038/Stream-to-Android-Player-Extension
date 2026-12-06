@@ -19,6 +19,7 @@ import { createSaveControl, throttle } from './cache-ui.mjs';
 import { startFileCache, onComplete, saveCached, attachSaver } from './player-cache.mjs';
 import { createAudioFx, needsCrossOriginAttr } from './audio-fx.mjs';
 import { createAudioControl, attachAudioKeys } from './audio-ui.mjs';
+import { isLocalMode, chooseLocalFile } from './local-file.mjs';
 
 async function readSettings() {
   try {
@@ -32,11 +33,13 @@ async function readSettings() {
 
 const isMobile = () => /Android|Mobile/i.test(navigator.userAgent) || matchMedia('(pointer: coarse)').matches;
 
-const videoUrl = getVideoUrl(window.location);
+let videoUrl = getVideoUrl(window.location);
+// A file from this device (?local=1, src/local-file.mjs): { url, title, mime, memoryKey, subtitles }
+let local = null;
 // Quality picked in the stream list (master opened because that variant has separate audio)
 const pageHeight = getPreferredHeight(window.location);
-const title = getTitle(window.location);
-const subtitles = getSubtitleList(window.location);
+let title = getTitle(window.location);
+let subtitles = getSubtitleList(window.location);
 const errorEl = document.getElementById('error-message');
 const toast = makeToast(document.getElementById('toast'));
 const memory = createMemory();
@@ -192,7 +195,7 @@ async function main() {
   let engine = nativeEngine;
 
   let cache = null;
-  if (buffering.wholeVideo) {
+  if (buffering.wholeVideo && !local) {
     const update = throttle(c => { if (badge) badge.update(c.progress()); }, 500);
     cache = await openPlayerCache({ maxBytes: buffering.cacheBytes, parallel: buffering.parallel, mobile, onChange: update, masterUrl: videoUrl })
       .catch((e) => { console.warn('Whole-video download unavailable:', e); return null; });
@@ -523,7 +526,7 @@ async function main() {
       seekTo(video.currentTime + delta);
       art.notice.show = `${delta > 0 ? '+' : '−'}${Math.abs(delta)} s`;
     };
-    attachPlaybackMemory(video, videoUrl, {
+    attachPlaybackMemory(video, local ? local.memoryKey : videoUrl, {
       memory,
       toast,
       setRate: r => { art.playbackRate = r; },
@@ -607,7 +610,17 @@ async function main() {
   }
 }
 
-main().catch((e) => {
+// a local file is a blob: URL: no extension, so streamType() plays it as a plain file
+const chosen = isLocalMode(window.location)
+  ? chooseLocalFile().then((file) => {
+    local = file;
+    videoUrl = file.url;
+    title = file.title;
+    subtitles = file.subtitles;
+    document.title = title;
+  })
+  : Promise.resolve();
+chosen.then(main).catch((e) => {
   console.error(e);
   errorEl.textContent = `Failed to start: ${e.message || e}`;
 });

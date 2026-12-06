@@ -13,6 +13,7 @@ import { createSaveControl, throttle } from './cache-ui.mjs';
 import { startFileCache, onComplete, saveCached, attachSaver } from './player-cache.mjs';
 import { createAudioFx, prepareVideoForAudio } from './audio-fx.mjs';
 import { createAudioControl, attachAudioKeys } from './audio-ui.mjs';
+import { isLocalMode, chooseLocalFile } from './local-file.mjs';
 
 async function readSettings() {
   try {
@@ -26,7 +27,9 @@ async function readSettings() {
 
 const isMobile = () => /Android|Mobile/i.test(navigator.userAgent) || matchMedia('(pointer: coarse)').matches;
 
-const videoUrl = getVideoUrl(window.location);
+let videoUrl = getVideoUrl(window.location);
+// A file from this device (?local=1, src/local-file.mjs): { url, title, mime, memoryKey, subtitles }
+let local = null;
 // Quality picked in the stream list (master opened because that variant has separate audio)
 const pageHeight = getPreferredHeight(window.location);
 const errorEl = document.getElementById('error-message');
@@ -36,8 +39,8 @@ const toast = makeToast(document.getElementById('toast'));
 const memory = createMemory();
 
 // Subtitle files detected on the source page, passed by the background script as ?subs=[{url,label,lang}]
-const subtitles = getSubtitleList(window.location);
-const title = getTitle(window.location);
+let subtitles = getSubtitleList(window.location);
+let title = getTitle(window.location);
 if (title) document.title = title;
 
 function subtitleMime(url) {
@@ -205,7 +208,7 @@ async function init() {
   // of the playing variant goes to IndexedDB, and Shaka's segment requests are served from there.
   let cache = null;
   let badge = null;
-  if (buffering.wholeVideo) {
+  if (buffering.wholeVideo && !local) {
     const update = throttle(c => { if (badge) badge.update(c.progress()); }, 500);
     cache = await openPlayerCache({ maxBytes: buffering.cacheBytes, parallel: buffering.parallel, mobile, onChange: update, masterUrl: videoUrl })
       .catch((e) => { console.warn('Whole-video download unavailable:', e); return null; });
@@ -232,14 +235,15 @@ async function init() {
   });
 
   // Shaka's rate controller reverts direct playbackRate writes; trickPlay is what its own speed menu uses
-  const playback = attachPlaybackMemory(video, videoUrl, {
+  const playback = attachPlaybackMemory(video, local ? local.memoryKey : videoUrl, {
     memory, toast,
     setRate: r => { try { if (r === 1) player.cancelTrickPlay(); else player.trickPlay(r, false); } catch { video.playbackRate = r; } }
   });
 
   let subtitlesLoaded = Promise.resolve();
   try {
-    await player.load(await loadableUrl(window.location, videoUrl), null, inlineMime(window.location, videoUrl));
+    // a local file is a blob: URL with no extension: Shaka is told its type (played with src=)
+    await player.load(local ? videoUrl : await loadableUrl(window.location, videoUrl), null, local ? local.mime : inlineMime(window.location, videoUrl));
     playback.applyRate(); // Shaka sets the rate to 1 during load
     applyPreferredQuality(player, { wholeVideo: !!cache });
     watchQualityChoice(player);
@@ -337,4 +341,15 @@ async function init() {
   }
 }
 
-init();
+if (isLocalMode(window.location)) {
+  chooseLocalFile().then((file) => {
+    local = file;
+    videoUrl = file.url;
+    title = file.title;
+    subtitles = file.subtitles;
+    document.title = title;
+    init();
+  });
+} else {
+  init();
+}

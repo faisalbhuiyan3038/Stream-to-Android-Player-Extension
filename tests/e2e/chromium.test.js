@@ -241,6 +241,43 @@ test('Shaka page: SRT (cp1252), ASS and TTML subtitles are converted and loaded'
   await page.close();
 });
 
+// A file from this device: the popup button opens the selected engine's page with ?local=1, the
+// page shows a picker, and the chosen video plays with its subtitle file, without the cache.
+test('local file: popup opens the selected player, each engine plays a picked file with its subtitles', async () => {
+  const srt = path.join(os.tmpdir(), `sap-local-${Date.now()}.srt`);
+  fs.writeFileSync(srt, '1\n00:00:00,000 --> 00:00:30,000\nLocal cue\n');
+  const video = path.join(__dirname, 'fixtures', 'clip.webm');
+  try {
+    for (const [engine, page] of [['vidstack', 'player.html'], ['shaka', 'player-shaka.html'], ['artplayer', 'player-art.html']]) {
+      await setSettings({ webPlayerEngine: engine, cacheWholeVideo: true });
+      const popup = await ctx.newPage();
+      await popup.goto(`chrome-extension://${extId}/popup.html`);
+      const opened = ctx.waitForEvent('page');
+      await popup.click('#play-local-file');
+      const player = await opened;
+      await player.waitForLoadState('domcontentloaded');
+      assert.equal(player.url(), `chrome-extension://${extId}/${page}?local=1`);
+      await player.setInputFiles('.sap-local-picker input[type=file]', [video, srt]);
+      const played = await until(() => player.evaluate(() => {
+        const v = document.querySelector('video');
+        return v && v.currentTime > 0.2;
+      }), { timeout: 20000 });
+      assert.ok(played, `${engine}: the local file did not play`);
+      assert.equal(await player.title(), 'clip', engine);
+      const subs = await until(async () => { const s = await readStatus(player); return s.length && !s[0].endsWith(':pending') && s; }, { timeout: 10000 });
+      assert.deepEqual(subs, [`sap-local-${srt.match(/(\d+)\.srt$/)[1]}:srt:converted`], engine);
+      assert.equal(await player.evaluate(() => window._cache), null, `${engine}: no whole-video cache for a local file`);
+      assert.ok(await player.evaluate(() => !!window._audioFx), `${engine}: audio effects attached`);
+      assert.equal(await player.$('.sap-local-picker'), null, `${engine}: picker gone`);
+      await player.close();
+      if (!popup.isClosed()) await popup.close();
+    }
+  } finally {
+    fs.rmSync(srt, { force: true });
+    await setSettings({ webPlayerEngine: 'vidstack' });
+  }
+});
+
 // Firefox regression: Shaka attached before its UI existed fell back to the browser's native
 // cues for HLS/DASH, which Firefox draws ~10 px high. Shaka must draw them itself, sized to the window.
 test('Shaka page: HLS subtitles are drawn by Shaka UI, sized to the window', async () => {
