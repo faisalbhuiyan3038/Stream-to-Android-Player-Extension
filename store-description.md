@@ -3,6 +3,10 @@ Firefox addon store supports some markdown, so only those are used below. Chrome
 A browser extension to detect streaming videos (M3U8, MPD, MP4) and send them to your preferred media player on Android and Windows, play them in the browser, or save them as MP4. Supports VLC, MPV, MX Player, and other players with command-line arguments.
 
 **Changelog**
+2.2
+- Fixed: some players showed the wrong length for downloaded videos (such as 3 seconds) and could not skip ahead. Downloads are now standard MP4 files.
+- Fixed (Firefox for Android): downloads could get stuck at "Putting the MP4 together" and never save.
+- Fixed: the popup showed an old version number.
 2.0
 - Merged with the author's download extension. Downloads that used to break off half way now finish: video and separate audio are fetched together, expired links are renewed, short server errors are retried, and a piece that never loads no longer fails the whole file (Retry, Save anyway, or Try ffmpeg instead).
 - Finished downloads go straight into your download folder under the video's title, without a save dialog ("Ask where to save" in the popup brings it back).

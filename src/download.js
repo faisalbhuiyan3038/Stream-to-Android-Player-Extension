@@ -875,7 +875,7 @@ async function finish(result, name, type, subtitles = [], srtFiles = false) {
     srtFiles && subtitles.length ? `${subtitles.length} .srt file${subtitles.length > 1 ? 's' : ''}` : '',
     state.subtitleErrors.length ? `skipped ${state.subtitleErrors.join('; ')}` : ''
   ].filter(Boolean).join(' · ');
-  setStatus(`Saved ${fileName} to ${folder ? 'the folder you chose' : pageSettings.askWhereToSave && canTrackDownloads() ? 'the place you choose' : 'your downloads'} (${mb(result.size)}${result.duration ? `, ${clock(result.duration)}` : ''}).${subNote ? ` Subtitles: ${subNote}.` : ''}${result.missing ? ` ${result.missing.count} piece${result.missing.count > 1 ? 's' : ''} left out (about ${clock(Math.max(1, result.missing.seconds))}).` : ''}`, result.missing ? 'warning' : 'done');
+  setStatus(`Saved ${fileName} to ${folder ? 'the folder you chose' : pageSettings.askWhereToSave && await canTrackDownloads() ? 'the place you choose' : 'your downloads'} (${mb(result.size)}${result.duration ? `, ${clock(result.duration)}` : ''}).${subNote ? ` Subtitles: ${subNote}.` : ''}${result.missing ? ` ${result.missing.count} piece${result.missing.count > 1 ? 's' : ''} left out (about ${clock(Math.max(1, result.missing.seconds))}).` : ''}`, result.missing ? 'warning' : 'done');
   $('warning').hidden = !result.partialNote;
   if (result.partialNote) $('warning').textContent = result.partialNote;
   state.engine = result.engine || state.engine || 'a';

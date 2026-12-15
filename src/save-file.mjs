@@ -3,16 +3,26 @@
 // saveAs:false puts the file straight into the browser's download folder, without the "Save as"
 // dialog even when the browser is set to ask, and tells us when the file is complete (so the
 // segments can be removed at once) or broke off (they are kept for Save again). `ask: true`
-// (setting "Ask where to save") shows the dialog. Without the API (Firefox for Android in some
-// versions, or a refused call) the file is saved through an <a download> link as before; the
-// browser then decides whether to ask.
+// (setting "Ask where to save") shows the dialog. Firefox for Android, a browser without the API,
+// or a refused call: the file is saved through an <a download> link; the browser then decides
+// whether to ask.
 
 const api = () => {
   const b = globalThis.browser || globalThis.chrome;
   return b && b.downloads && typeof b.downloads.download === 'function' ? b : null;
 };
 
-export const canTrackDownloads = () => !!api();
+// Firefox for Android has downloads.download, but the app never answers it: GeckoView keeps the call
+// waiting for a download delegate that Firefox does not set, so the promise stays pending for ever.
+// (getBrowserInfo exists only in Firefox; Chromium on Android does answer.)
+async function downloadsApi() {
+  const b = api();
+  if (!b || typeof b.runtime.getBrowserInfo !== 'function') return b;
+  const { os } = await b.runtime.getPlatformInfo();
+  return os === 'android' ? null : b;
+}
+
+export const canTrackDownloads = async () => !!(await downloadsApi());
 
 // The browser rejects some names the file system would take (Chrome: leading dots, reserved
 // Windows device names, trailing dots/spaces). Ported from vid-downloader bg:375 Pe().
@@ -48,7 +58,7 @@ function linkDownload(href, name) {
 // ask: undefined = the "Ask where to save" setting.
 export async function saveBlob(blob, name, { ask } = {}) {
   const href = URL.createObjectURL(blob);
-  const b = api();
+  const b = await downloadsApi();
   (globalThis._savedNames = globalThis._savedNames || []).push(downloadSafeName(name)); // test hook
   if (b && ask === undefined) {
     try { ask = !!(((await b.storage.local.get('settings')) || {}).settings || {}).askWhereToSave; } catch { ask = false; }

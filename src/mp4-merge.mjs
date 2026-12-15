@@ -1,16 +1,18 @@
 // Builds one playable MP4 file from fragmented-MP4 streams (HLS fMP4, DASH, or TS that Shaka's
 // transmuxer turned into fMP4): an init segment + media fragments for video and, optionally, a
-// separate audio stream. The result is a fragmented MP4 that every common player opens:
-//   ftyp · moov (all tracks, mvex with mehd = total duration) · sidx (index → seekable in
-//   ExoPlayer-based Android players, VLC, mpv, browsers) · moof+mdat … in time order
-// Fragments are copied byte for byte; only a few fields are rewritten in place (track IDs,
-// decode times, sequence numbers, absolute data offsets), so their internal offsets stay valid.
+// separate audio stream. The result is a plain (not fragmented) MP4, like ffmpeg's
+// "-c copy -movflags +faststart" writes:
+//   ftyp · moov (every track with its full sample tables and real duration) · mdat
+// Fragmented files (mvex/mehd/sidx/moof) need less code, but many players show a wrong duration or
+// none for them and cannot seek (GitHub issue #3), so the samples listed in the moofs are put into
+// normal tables (stts, ctts, stss, stsz, stsc, stco/co64).
+// The media data itself is not read or changed: everything that followed a moof goes into the one
+// big mdat as it was. The headers of the old mdats are in there too, as a few unused bytes that no
+// table points to.
 // Timestamps are shifted so the file starts at 0, and jumps (HLS discontinuities) are closed so
 // the timeline is continuous.
-// Plays the role of FastStream's hls2mp4/mp4merger (which write a progressive moov file); the
-// fragmented layout + sidx needs far less code and keeps memory use flat when streaming to disk.
 
-import { flattenCues, textTrak, textTrex, samplesBetween, textFragment } from './mp4-text.mjs';
+import { flattenCues, textTrak, samplesBetween, textSamples } from './mp4-text.mjs';
 
 // ─── reading ─────────────────────────────────────────────────────────────────
 
@@ -37,110 +39,128 @@ const children = (b, box) => readBoxes(b, box.body, box.end);
 const child = (b, box, type) => children(b, box).find(x => x.type === type);
 const childrenOf = (b, box, type) => children(b, box).filter(x => x.type === type);
 
-function trackInfo(b, trak) {
-  const tkhd = child(b, trak, 'tkhd');
-  const tkhdVersion = b[tkhd.body];
-  const idOffset = tkhd.body + (tkhdVersion === 1 ? 20 : 12);
-  const mdia = child(b, trak, 'mdia');
-  const mdhd = child(b, mdia, 'mdhd');
-  const mdhdVersion = b[mdhd.body];
-  const timescale = u32(b, mdhd.body + (mdhdVersion === 1 ? 20 : 12));
-  const hdlr = child(b, mdia, 'hdlr');
-  const handler = hdlr ? type4(b, hdlr.body + 8) : '';
-  return { id: u32(b, idOffset), timescale, handler, trak, idOffset: idOffset - trak.start };
+const DEFAULTS = { description: 1, duration: 0, size: 0, flags: 0 };
+
+// The edit list of a trak: delay before the media (seconds) and the media time it starts at
+function readEdits(b, trak, movieTimescale) {
+  const edts = child(b, trak, 'edts');
+  const elst = edts && child(b, edts, 'elst');
+  let delay = 0;
+  if (!elst) return { delay, mediaTime: 0 };
+  const long = b[elst.body] === 1;
+  const count = u32(b, elst.body + 4);
+  for (let i = 0, o = elst.body + 8; i < count; i++, o += long ? 20 : 12) {
+    const empty = u32(b, o + (long ? 8 : 4)) === 0xffffffff;
+    if (!empty) return { delay, mediaTime: long ? u64(b, o + 8) : u32(b, o + 4) };
+    delay += (long ? u64(b, o) : u32(b, o)) / movieTimescale;
+  }
+  return { delay, mediaTime: 0 };
 }
 
-// Init segment: tracks with their timescale, handler ('vide'/'soun') and trex defaults
+// Init segment: tracks with their timescale, handler ('vide'/'soun'), edits and trex defaults
 export function parseInit(b) {
-  const top = readBoxes(b);
-  const moov = top.find(x => x.type === 'moov');
+  const moov = readBoxes(b).find(x => x.type === 'moov');
   if (!moov) throw new Error('init segment has no moov');
-  const ftyp = top.find(x => x.type === 'ftyp');
   const mvhd = child(b, moov, 'mvhd');
-  const mvhdVersion = b[mvhd.body];
-  const mvhdTimescale = u32(b, mvhd.body + (mvhdVersion === 1 ? 20 : 12));
-  const tracks = childrenOf(b, moov, 'trak').map(t => ({ ...trackInfo(b, t), bytes: b.subarray(t.start, t.end) }));
+  const movieTimescale = u32(b, mvhd.body + (b[mvhd.body] === 1 ? 20 : 12)) || 1;
+  const tracks = childrenOf(b, moov, 'trak').map(trak => {
+    const tkhd = child(b, trak, 'tkhd');
+    const mdia = child(b, trak, 'mdia');
+    const mdhd = child(b, mdia, 'mdhd');
+    const hdlr = child(b, mdia, 'hdlr');
+    return {
+      id: u32(b, tkhd.body + (b[tkhd.body] === 1 ? 20 : 12)),
+      timescale: u32(b, mdhd.body + (b[mdhd.body] === 1 ? 20 : 12)),
+      handler: hdlr ? type4(b, hdlr.body + 8) : '',
+      bytes: b.subarray(trak.start, trak.end),
+      edits: readEdits(b, trak, movieTimescale),
+      defaults: DEFAULTS
+    };
+  });
   const mvex = child(b, moov, 'mvex');
   for (const trex of mvex ? childrenOf(b, mvex, 'trex') : []) {
-    const id = u32(b, trex.body + 4);
-    const track = tracks.find(t => t.id === id);
+    const track = tracks.find(t => t.id === u32(b, trex.body + 4));
     if (track) {
-      track.trex = {
-        bytes: b.subarray(trex.start, trex.end),
-        defaultDuration: u32(b, trex.body + 12)
+      track.defaults = {
+        description: u32(b, trex.body + 8) || 1,
+        duration: u32(b, trex.body + 12),
+        size: u32(b, trex.body + 16),
+        flags: u32(b, trex.body + 20)
       };
     }
   }
-  return {
-    ftyp: ftyp ? b.subarray(ftyp.start, ftyp.end) : null,
-    mvhd: b.subarray(mvhd.start, mvhd.end),
-    mvhdTimescale,
-    tracks
-  };
+  return { mvhd: b.subarray(mvhd.start, mvhd.end), tracks };
 }
 
-// Media segment → its moof+mdat pairs with what we need to rewrite them.
-// Other top-level boxes (styp, sidx, prft, emsg) are dropped.
-export function parseFragments(b, tracksById) {
-  const top = readBoxes(b);
-  const frags = [];
-  for (let i = 0; i < top.length; i++) {
-    if (top[i].type !== 'moof') continue;
-    // the data may be in more than one mdat; take everything up to the next moof
-    let j = i + 1;
-    while (j < top.length && top[j].type !== 'moof') j++;
-    const moof = top[i];
-    const end = top[j - 1].end;
-    const frag = { start: moof.start, end, trafs: [], seqOffset: -1 };
-    const mfhd = child(b, moof, 'mfhd');
-    if (mfhd) frag.seqOffset = mfhd.body + 4;
-    for (const traf of childrenOf(b, moof, 'traf')) {
-      const tfhd = child(b, traf, 'tfhd');
-      const tfhdFlags = u32(b, tfhd.body) & 0xffffff;
-      const trackId = u32(b, tfhd.body + 4);
-      let o = tfhd.body + 8;
-      const baseDataOffsetAt = tfhdFlags & 0x01 ? o : -1;
-      if (tfhdFlags & 0x01) o += 8;
-      if (tfhdFlags & 0x02) o += 4;
-      const tfhdDefaultDuration = tfhdFlags & 0x08 ? u32(b, o) : null;
-      const track = tracksById.get(trackId);
-      const fallbackDuration = tfhdDefaultDuration != null ? tfhdDefaultDuration : (track && track.trex ? track.trex.defaultDuration : 0);
-
-      const tfdt = child(b, traf, 'tfdt');
-      const tfdtVersion = tfdt ? b[tfdt.body] : 0;
-      const decodeTime = tfdt ? (tfdtVersion === 1 ? u64(b, tfdt.body + 4) : u32(b, tfdt.body + 4)) : null;
-
-      let duration = 0;
-      for (const trun of childrenOf(b, traf, 'trun')) {
-        const flags = u32(b, trun.body) & 0xffffff;
-        const count = u32(b, trun.body + 4);
-        let p = trun.body + 8;
-        if (flags & 0x001) p += 4;
-        if (flags & 0x004) p += 4;
-        const per = ((flags & 0x100) ? 4 : 0) + ((flags & 0x200) ? 4 : 0) + ((flags & 0x400) ? 4 : 0) + ((flags & 0x800) ? 4 : 0);
-        if (flags & 0x100) {
-          for (let k = 0; k < count; k++) duration += u32(b, p + k * per);
-        } else {
-          duration += count * fallbackDuration;
-        }
-      }
-      frag.trafs.push({
-        trackId,
-        idAt: tfhd.body + 4,
-        baseDataOffsetAt,
-        tfdtAt: tfdt ? tfdt.body + 4 : -1,
-        tfdtVersion,
-        decodeTime,
-        duration
-      });
+// One moof → for every traf its decode time and its runs of samples:
+// [{ trackId, decodeTime, runs: [{ offset, description, sizes, durations, flags, cts }] }]
+// `offset`: where the run's data starts, counted from the end of the moof (= in the fragment's rest)
+function parseMoof(b, { restSize, moofOffset }, tracksById) {
+  const trafs = [];
+  let at = 0; // end of the data described so far, counted from the start of the moof
+  for (const traf of childrenOf(b, readBoxes(b)[0], 'traf')) {
+    const tfhd = child(b, traf, 'tfhd');
+    const has = u32(b, tfhd.body) & 0xffffff;
+    const trackId = u32(b, tfhd.body + 4);
+    const track = tracksById.get(trackId);
+    const d = { ...(track ? track.defaults : DEFAULTS) };
+    let o = tfhd.body + 8;
+    let base = has & 0x020000 || !trafs.length ? 0 : at;
+    if (has & 0x01) {
+      // Absolute position in the original file. A segment cut out of a bigger file (byte ranges)
+      // does not know its own position there; the writers that do this count from the moof.
+      base = u64(b, o) - moofOffset;
+      if (base < 0 || base >= b.length + restSize) base = 0;
+      o += 8;
     }
-    frags.push(frag);
-    i = j - 1;
+    if (has & 0x02) { d.description = u32(b, o) || 1; o += 4; }
+    if (has & 0x08) { d.duration = u32(b, o); o += 4; }
+    if (has & 0x10) { d.size = u32(b, o); o += 4; }
+    if (has & 0x20) d.flags = u32(b, o);
+
+    const tfdt = child(b, traf, 'tfdt');
+    const decodeTime = tfdt ? (b[tfdt.body] === 1 ? u64(b, tfdt.body + 4) : u32(b, tfdt.body + 4)) : null;
+
+    const runs = [];
+    at = base;
+    for (const trun of childrenOf(b, traf, 'trun')) {
+      const fields = u32(b, trun.body) & 0xffffff;
+      const count = u32(b, trun.body + 4);
+      let p = trun.body + 8;
+      if (fields & 0x001) { at = base + (u32(b, p) | 0); p += 4; }
+      let firstFlags = null;
+      if (fields & 0x004) { firstFlags = u32(b, p); p += 4; }
+      const run = { offset: at - b.length, description: d.description, sizes: [], durations: [], flags: [], cts: [] };
+      for (let k = 0; k < count; k++) {
+        let { duration, size, flags } = d;
+        let cts = 0;
+        if (k === 0 && firstFlags != null) flags = firstFlags;
+        if (fields & 0x100) { duration = u32(b, p); p += 4; }
+        if (fields & 0x200) { size = u32(b, p); p += 4; }
+        if (fields & 0x400) { flags = u32(b, p); p += 4; }
+        if (fields & 0x800) { cts = u32(b, p) | 0; p += 4; } // unsigned in version 0, but never that big
+        run.durations.push(duration);
+        run.sizes.push(size);
+        run.flags.push(flags);
+        run.cts.push(cts);
+        at += size;
+      }
+      if (!count) continue;
+      if (run.offset < 0 || at - b.length > restSize) throw new Error('A segment of the stream is incomplete or damaged');
+      runs.push(run);
+    }
+    trafs.push({ trackId, decodeTime, runs });
   }
-  return frags;
+  return trafs;
 }
 
 // ─── writing ─────────────────────────────────────────────────────────────────
+
+const MOVIE_TIMESCALE = 1000;
+const MAX32 = 0xffffffff;
+
+function setU32(b, o, v) { b[o] = (v >>> 24) & 255; b[o + 1] = (v >>> 16) & 255; b[o + 2] = (v >>> 8) & 255; b[o + 3] = v & 255; }
+function setU64(b, o, v) { setU32(b, o, Math.floor(v / 4294967296)); setU32(b, o + 4, v >>> 0); }
 
 function concat(parts) {
   const total = parts.reduce((n, p) => n + p.length, 0);
@@ -153,25 +173,134 @@ function concat(parts) {
 function box(type, ...payloads) {
   const body = concat(payloads);
   const out = new Uint8Array(8 + body.length);
-  const dv = new DataView(out.buffer);
-  dv.setUint32(0, out.length);
+  setU32(out, 0, out.length);
   for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
   out.set(body, 8);
   return out;
 }
 
-function setU32(b, o, v) { b[o] = (v >>> 24) & 255; b[o + 1] = (v >>> 16) & 255; b[o + 2] = (v >>> 8) & 255; b[o + 3] = v & 255; }
-function setU64(b, o, v) { setU32(b, o, Math.floor(v / 4294967296)); setU32(b, o + 4, v >>> 0); }
+// 32-bit values (takes a list: sample tables are too long for call arguments)
+function words(values) {
+  const out = new Uint8Array(values.length * 4);
+  for (let i = 0; i < values.length; i++) setU32(out, i * 4, values[i]);
+  return out;
+}
 
-function withTrackId(bytes, offset, id) {
-  const copy = bytes.slice();
-  setU32(copy, offset, id);
-  return copy;
+// [a, a, b] → [2, a, 1, b] (stts, ctts)
+function runLengths(values) {
+  const out = [];
+  for (const v of values) {
+    if (out.length && out[out.length - 1] === v) out[out.length - 2]++;
+    else out.push(1, v);
+  }
+  return out;
+}
+
+// A full box holding an entry count and rows of `width` values
+const table = (type, rows, width, version = 0) => box(type, words([version << 24, rows.length / width]), words(rows));
+
+function newTrack(id, { timescale, handler, bytes, edits }) {
+  return {
+    id, timescale, handler, bytes, edits,
+    shift: null, // what is taken off the source's decode times
+    start: 0, lastStart: 0, lastEnd: null, // decode times in the file: first sample, last sample, end
+    sizes: [], durations: [], cts: [], syncs: [],
+    chunks: [] // one per run: { frag, offset (in the fragment's rest), first (sample number), count, description }
+  };
+}
+
+// Adds the samples of one fragment, decoded from `time` on. The last sample before it is made to
+// last until then, so small gaps and overlaps between segments never add up.
+function addSamples(track, frag, time, runs) {
+  const before = track.sizes.length;
+  if (!before) track.start = time;
+  else {
+    time = Math.max(time, track.lastStart + 1);
+    track.durations[before - 1] = time - track.lastStart;
+  }
+  for (const run of runs) {
+    track.chunks.push({ frag, offset: run.offset, first: track.sizes.length + 1, count: run.sizes.length, description: run.description });
+    for (let i = 0; i < run.sizes.length; i++) {
+      track.sizes.push(run.sizes[i]);
+      track.durations.push(run.durations[i]);
+      track.cts.push(run.cts[i]);
+      if (!(run.flags[i] & 0x10000)) track.syncs.push(track.sizes.length); // not sample_is_non_sync_sample
+      track.lastStart = time;
+      time += run.durations[i];
+    }
+  }
+  track.lastEnd = time;
+}
+
+// The sample tables, except where the chunks are
+function sampleTables(track) {
+  const tables = [table('stts', runLengths(track.durations), 2)];
+  if (track.cts.some(v => v !== 0)) tables.push(table('ctts', runLengths(track.cts), 2, track.cts.some(v => v < 0) ? 1 : 0));
+  if (track.handler === 'vide' && track.syncs.length < track.sizes.length) {
+    // no keyframe marked at all: a table without entries would forbid seeking; segments start with one
+    tables.push(table('stss', track.syncs.length ? track.syncs : track.chunks.map(c => c.first), 1));
+  }
+  const stsc = [];
+  track.chunks.forEach((c, i) => {
+    const n = stsc.length;
+    if (!n || stsc[n - 2] !== c.count || stsc[n - 1] !== c.description) stsc.push(i + 1, c.count, c.description);
+  });
+  tables.push(table('stsc', stsc, 3), box('stsz', words([0, 0, track.sizes.length]), words(track.sizes)));
+  return tables;
+}
+
+// A track's finished trak, as a function of its chunk offset box. The source's trak is kept except
+// for the times (an init segment does not know them, or claims the first segment's), the edit list
+// and the sample tables (of which only the stsd stays).
+function trakWriter(track) {
+  const b = track.bytes;
+  const trak = readBoxes(b)[0];
+  const mdia = child(b, trak, 'mdia');
+  const minf = child(b, mdia, 'minf');
+  const raw = x => b.subarray(x.start, x.end);
+  const movieTime = seconds => Math.round(seconds * MOVIE_TIMESCALE);
+
+  let mediaDuration = 0;
+  for (const d of track.durations) mediaDuration += d;
+  const mediaTime = Math.min(track.edits.mediaTime, mediaDuration);
+  const delay = movieTime(track.edits.delay + track.start / track.timescale);
+  const played = movieTime((mediaDuration - mediaTime) / track.timescale);
+
+  const tkhd = child(b, trak, 'tkhd');
+  const newTkhd = box('tkhd',
+    words([u32(b, tkhd.body) & 0xffffff, 0, 0, track.id, 0, delay + played]),
+    b.subarray(tkhd.end - 60, tkhd.end)); // layer … matrix, width, height: the same in both versions
+
+  const edits = [];
+  if (delay) edits.push(delay, -1, 0x10000);
+  if (delay || mediaTime) edits.push(played, mediaTime, 0x10000);
+  const edts = edits.length ? [box('edts', table('elst', edits, 3))] : [];
+
+  const mdhd = child(b, mdia, 'mdhd');
+  const newMdhd = box('mdhd',
+    words(mediaDuration > MAX32
+      ? [0x01000000, 0, 0, 0, 0, track.timescale, Math.floor(mediaDuration / 4294967296), mediaDuration % 4294967296]
+      : [0, 0, 0, track.timescale, mediaDuration]),
+    b.subarray(mdhd.end - 4, mdhd.end)); // language
+
+  const stsd = raw(child(b, child(b, minf, 'stbl'), 'stsd'));
+  const tables = sampleTables(track);
+  const inMinf = offsets => children(b, minf).map(x => (x.type === 'stbl' ? box('stbl', stsd, ...tables, offsets) : raw(x)));
+  const inMdia = offsets => children(b, mdia).map(x => {
+    if (x.type === 'mdhd') return newMdhd;
+    return x.type === 'minf' ? box('minf', ...inMinf(offsets)) : raw(x);
+  });
+  // tref is left out: it names other tracks by their old IDs
+  const others = children(b, trak).filter(x => !['tkhd', 'edts', 'mdia', 'tref'].includes(x.type)).map(raw);
+  return {
+    duration: delay + played,
+    write: offsets => box('trak', newTkhd, ...edts, box('mdia', ...inMdia(offsets)), ...others)
+  };
 }
 
 // ─── assembly ────────────────────────────────────────────────────────────────
 
-// Splits a media segment into fragments: each `moof` (copied, because it gets rewritten) and the
+// Splits a media segment into fragments: each `moof` (copied, so the segment can be let go) and the
 // byte range of everything after it up to the next moof (mdat …), which is never changed and can
 // stay wherever the caller keeps it (memory, or a Blob in IndexedDB).
 export function splitSegment(b) {
@@ -190,8 +319,7 @@ export function splitSegment(b) {
 // Plans one MP4 from fMP4 sources without touching their media data.
 // sources: [{ init: Uint8Array, fragments: [{ moof: Uint8Array, rest: any, restSize, moofOffset }] }]
 // (`rest` is opaque: a Uint8Array or a Blob slice; it is only passed through).
-// Returns { header: [ftyp, moov, sidx], body: [{ moof, rest }] in file order, size, duration, tracks }.
-// The moofs are rewritten in place: track IDs, decode times, sequence numbers, absolute offsets.
+// Returns { header: [ftyp, moov, mdat header], body: [rest, …] in file order, size, duration, zero, tracks }.
 // text: subtitle tracks to add, [{ cues: [{start, end, text}] (seconds), language, label, base }].
 // base 'output' (default): cue times count from the start of the file (sidecar subtitle files);
 // 'media': times on the sources' media timeline (HLS WebVTT with X-TIMESTAMP-MAP), shifted like
@@ -201,95 +329,62 @@ export function planMp4(sources, { text = [] } = {}) {
   const usable = sources.filter(s => s && s.init && s.fragments && s.fragments.length);
   if (!usable.length) throw new Error('no media fragments found');
 
-  // 1. Tracks, renumbered so IDs are unique across sources
+  // 1. Tracks, renumbered so IDs are unique across sources, and what every moof describes
   let nextId = 1;
-  const outTracks = [];
-  const sourceMaps = [];
-  let ftyp = null;
   let mvhd = null;
-  let mvhdTimescale = 1000;
-  for (const src of usable) {
-    const init = parseInit(src.init);
-    if (!ftyp && init.ftyp) ftyp = init.ftyp;
-    if (!mvhd) { mvhd = init.mvhd.slice(); mvhdTimescale = init.mvhdTimescale; }
-    const map = new Map();
-    for (const t of init.tracks) {
-      const id = nextId++;
-      const out = {
-        id,
-        timescale: t.timescale,
-        handler: t.handler,
-        trakBytes: withTrackId(t.bytes, t.idOffset, id),
-        trexBytes: t.trex ? withTrackId(t.trex.bytes, 12, id) : null,
-        lastEnd: null,
-        shift: null
-      };
-      outTracks.push(out);
-      map.set(t.id, out);
-    }
-    sourceMaps.push({ src, map, byId: new Map(init.tracks.map(t => [t.id, t])) });
-  }
-
-  // 2. Fragments: parse each moof (offsets are relative to the moof)
+  const allTracks = [];
   const frags = [];
-  sourceMaps.forEach(({ src, map, byId }, srcIndex) => {
+  usable.forEach((src, srcIndex) => {
+    const init = parseInit(src.init);
+    if (!mvhd) mvhd = init.mvhd;
+    const byId = new Map(init.tracks.map(t => [t.id, t]));
+    const map = new Map(init.tracks.map(t => [t.id, newTrack(nextId++, t)]));
+    allTracks.push(...map.values());
     for (const f of src.fragments) {
-      const parsed = parseFragments(f.moof, byId)[0];
-      if (!parsed || !parsed.trafs.length || parsed.trafs.some(t => !map.get(t.trackId))) continue;
-      frags.push({
-        moof: f.moof,
-        rest: f.rest,
-        size: f.moof.length + f.restSize,
-        moofOffset: f.moofOffset,
-        seqAt: parsed.seqOffset,
-        trafs: parsed.trafs.map(t => ({ ...t, out: map.get(t.trackId) })),
-        srcIndex
-      });
+      const trafs = parseMoof(f.moof, f, byId).filter(t => t.runs.length);
+      if (!trafs.length || trafs.some(t => !map.has(t.trackId))) continue;
+      frags.push({ rest: f.rest, size: f.restSize, srcIndex, trafs: trafs.map(t => ({ ...t, out: map.get(t.trackId) })) });
     }
   });
   if (!frags.length) throw new Error('no media fragments found');
 
-  // 3. Common zero: the earliest decode time over all tracks
+  // 2. Common zero: the earliest decode time over all tracks
   let zero = Infinity;
   for (const f of frags) for (const t of f.trafs) if (t.decodeTime != null) zero = Math.min(zero, t.decodeTime / t.out.timescale);
   if (!isFinite(zero)) zero = 0;
 
-  // 4. Track id, continuous decode time (shifted to the common zero; a jump of more than 1 s or
-  //    backwards — an HLS discontinuity — is closed)
+  // 3. Continuous decode times (shifted to the common zero; a jump of more than 1 s or backwards —
+  //    an HLS discontinuity — is closed), and the samples into the tables of their track
   for (const f of frags) {
     for (const t of f.trafs) {
       const tr = t.out;
-      setU32(f.moof, t.idAt, tr.id);
-      if (t.tfdtAt < 0 || t.decodeTime == null) continue;
-      if (tr.shift == null) tr.shift = Math.round(zero * tr.timescale);
-      let time = t.decodeTime - tr.shift;
-      if (tr.lastEnd != null) {
-        const tolerance = tr.timescale; // 1 s
-        if (time < tr.lastEnd - tolerance / 10 || time > tr.lastEnd + tolerance) {
-          tr.shift += time - tr.lastEnd;
-          time = tr.lastEnd;
+      let time = tr.lastEnd || 0;
+      if (t.decodeTime != null) {
+        if (tr.shift == null) tr.shift = Math.round(zero * tr.timescale);
+        time = t.decodeTime - tr.shift;
+        if (tr.lastEnd != null) {
+          const tolerance = tr.timescale; // 1 s
+          if (time < tr.lastEnd - tolerance / 10 || time > tr.lastEnd + tolerance) {
+            tr.shift += time - tr.lastEnd;
+            time = tr.lastEnd;
+          }
         }
+        if (time < 0) { tr.shift += time; time = 0; }
       }
-      if (time < 0) { tr.shift += time; time = 0; }
-      if (t.tfdtVersion === 1) setU64(f.moof, t.tfdtAt, time);
-      else {
-        if (time > 0xffffffff) throw new Error('decode time does not fit a version 0 tfdt');
-        setU32(f.moof, t.tfdtAt, time);
-      }
-      t.outTime = time / tr.timescale;
-      tr.lastEnd = time + t.duration;
+      if (t === f.trafs[0]) f.time = time / tr.timescale;
+      addSamples(tr, f, time, t.runs);
     }
-    f.time = f.trafs[0].outTime != null ? f.trafs[0].outTime : 0;
   }
-
-  // 5. Time order (stable: first source before later ones on ties), sequence numbers
-  frags.sort((a, b) => a.time - b.time || a.srcIndex - b.srcIndex);
-
-  const duration = Math.max(...outTracks.map(t => (t.lastEnd || 0) / t.timescale));
+  const outTracks = allTracks.filter(t => t.sizes.length); // an init can announce a track that never comes
+  const duration = Math.max(...outTracks.map(t => t.lastEnd / t.timescale));
   const primary = outTracks.find(t => t.handler === 'vide') || outTracks[0];
 
-  // 5b. Subtitle tracks: one text fragment right after each fragment of the primary track,
-  //     covering the time up to the next one (so a seek through the sidx finds them)
+  // 4. Time order (stable: first source before later ones on ties)
+  const inTimeOrder = (a, b) => a.time - b.time || a.srcIndex - b.srcIndex;
+  frags.sort(inTimeOrder);
+
+  // 5. Subtitle tracks: one piece of text right after each fragment of the primary track, covering
+  //    the time up to the next one (so a player finds it next to the video it belongs to)
   const textTracks = text.filter(t => t && t.cues && t.cues.length);
   if (textTracks.length) {
     const bounds = [0]; // ms
@@ -301,79 +396,59 @@ export function planMp4(sources, { text = [] } = {}) {
     }
     const endMs = Math.round(duration * 1000);
     if (endMs > bounds[bounds.length - 1]) bounds.push(endMs);
-    const pieces = [];
     textTracks.forEach((t, k) => {
       const id = nextId++;
+      const bytes = textTrak(id, { language: t.language, label: t.label, enabled: k === 0 });
+      const track = newTrack(id, { timescale: 1000, handler: 'sbtl', bytes, edits: { delay: 0, mediaTime: 0 } });
+      outTracks.push(track);
       const shift = t.base === 'media' ? zero : 0;
       const flat = flattenCues(t.cues.map(c => ({ start: c.start - shift, end: c.end - shift, text: c.text })));
-      outTracks.push({ id, timescale: 1000, handler: 'sbtl', trakBytes: textTrak(id, { language: t.language, label: t.label, enabled: k === 0 }), trexBytes: textTrex(id), lastEnd: endMs, text: true });
       for (let i = 0; i + 1 < bounds.length; i++) {
-        const frag = textFragment(id, bounds[i], samplesBetween(flat, bounds[i], bounds[i + 1]));
-        pieces.push({ moof: frag.moof, rest: frag.mdat, size: frag.moof.length + frag.mdat.length, seqAt: frag.seqAt, trafs: [], time: boundTimes[i], srcIndex: 1e9 + k });
+        const { data, sizes, durations } = textSamples(samplesBetween(flat, bounds[i], bounds[i + 1]));
+        const frag = { rest: data, size: data.length, time: boundTimes[i], srcIndex: 1e9 + k };
+        const none = sizes.map(() => 0);
+        addSamples(track, frag, bounds[i], [{ offset: 0, description: 1, sizes, durations, flags: none, cts: none }]);
+        frags.push(frag);
       }
     });
-    frags.push(...pieces);
-    frags.sort((a, b) => a.time - b.time || a.srcIndex - b.srcIndex);
+    frags.sort(inTimeOrder);
   }
-  frags.forEach((f, i) => { if (f.seqAt >= 0) setU32(f.moof, f.seqAt, i + 1); });
 
-  // 6. moov: mvhd (next_track_ID), every trak, mvex (mehd with the total duration, every trex)
-  const mvhdVersion = mvhd[8];
-  setU32(mvhd, 8 + (mvhdVersion === 1 ? 108 : 96), nextId);
-  const mehdTime = new Uint8Array(8);
-  setU64(mehdTime, 0, Math.round(duration * mvhdTimescale));
-  const mehd = box('mehd', new Uint8Array([1, 0, 0, 0]), mehdTime);
-  const trexes = outTracks.map(t => t.trexBytes || box('trex', (() => {
-    const x = new Uint8Array(24);
-    setU32(x, 4, t.id); setU32(x, 8, 1);
-    return x;
-  })()));
-  const moov = box('moov', mvhd, ...outTracks.map(t => t.trakBytes), box('mvex', mehd, ...trexes));
-  if (!ftyp) ftyp = box('ftyp', new TextEncoder().encode('isom'), new Uint8Array([0, 0, 2, 0]), new TextEncoder().encode('isomiso6mp41'));
+  // 6. Where each fragment's data goes inside the mdat
+  let dataSize = 0;
+  for (const f of frags) { f.at = dataSize; dataSize += f.size; }
 
-  // 7. sidx on the primary track (video if any): one reference per primary fragment
-  const starts = [];
-  frags.forEach((f, i) => { if (f.trafs.some(t => t.out === primary)) starts.push(i); });
-  if (!starts.length || starts[0] !== 0) starts.unshift(0);
-  const refs = starts.map((s, k) => {
-    const e = k + 1 < starts.length ? starts[k + 1] : frags.length;
-    let size = 0;
-    for (let i = s; i < e; i++) size += frags[i].size;
-    const t0 = frags[s].time;
-    const t1 = k + 1 < starts.length ? frags[starts[k + 1]].time : duration;
-    return { size, duration: Math.max(0, Math.round((t1 - t0) * primary.timescale)) };
-  });
-  const sidxBody = new Uint8Array(32 + 12 * refs.length);
-  sidxBody[0] = 1; // version 1, flags 0
-  setU32(sidxBody, 4, primary.id);
-  setU32(sidxBody, 8, primary.timescale);
-  setU64(sidxBody, 12, 0); // earliest presentation time
-  setU64(sidxBody, 20, 0); // first offset: the first moof follows directly
-  sidxBody[30] = (refs.length >> 8) & 255;
-  sidxBody[31] = refs.length & 255;
-  refs.forEach((r, k) => {
-    const o = 32 + 12 * k;
-    setU32(sidxBody, o, r.size & 0x7fffffff);
-    setU32(sidxBody, o + 4, r.duration);
-    setU32(sidxBody, o + 8, 0x90000000); // starts_with_SAP = 1, SAP_type = 1
-  });
-  const sidx = box('sidx', sidxBody);
-
-  // 8. Absolute data offsets (rare: tfhd base-data-offset-present) now point into the new file
-  let pos = ftyp.length + moov.length + sidx.length;
-  for (const f of frags) {
-    for (const t of f.trafs) {
-      if (t.baseDataOffsetAt < 0) continue;
-      const orig = u64(f.moof, t.baseDataOffsetAt);
-      setU64(f.moof, t.baseDataOffsetAt, pos + (orig - f.moofOffset));
-    }
-    pos += f.size;
+  // 7. The headers. The chunk offsets depend on the size of the moov they are in, which does not
+  //    depend on their values: written once to measure it, then with the real offsets.
+  const ftyp = box('ftyp', new TextEncoder().encode('isom\0\0\x02\0isomiso2avc1mp41'));
+  const traks = outTracks.map(trakWriter);
+  const newMvhd = box('mvhd',
+    words([0, 0, 0, MOVIE_TIMESCALE, Math.max(...traks.map(t => t.duration))]),
+    mvhd.subarray(mvhd.length - 80, mvhd.length - 4), // rate, volume, matrix: the same in both versions
+    words([nextId]));
+  const writeMoov = (dataStart, wide) => box('moov', newMvhd, ...traks.map((trak, i) => {
+    const { chunks } = outTracks[i];
+    const width = wide ? 8 : 4;
+    const offsets = new Uint8Array(chunks.length * width);
+    chunks.forEach((c, k) => (wide ? setU64 : setU32)(offsets, k * width, dataStart + c.frag.at + c.offset));
+    return trak.write(box(wide ? 'co64' : 'stco', words([0, chunks.length]), offsets));
+  }));
+  const MDAT = 0x6d646174;
+  const mdat = dataSize + 8 > MAX32 ? words([1, MDAT, 0, 0]) : words([dataSize + 8, MDAT]);
+  if (mdat.length === 16) setU64(mdat, 8, dataSize + 16);
+  const around = ftyp.length + mdat.length;
+  let wide = false;
+  let moovSize = writeMoov(0, wide).length;
+  if (around + moovSize + dataSize > MAX32) {
+    wide = true;
+    moovSize = writeMoov(0, wide).length;
   }
+  const dataStart = around + moovSize;
 
   return {
-    header: [ftyp, moov, sidx],
-    body: frags.map(f => ({ moof: f.moof, rest: f.rest })),
-    size: pos,
+    header: [ftyp, writeMoov(dataStart, wide), mdat],
+    body: frags.map(f => f.rest),
+    size: dataStart + dataSize,
     duration,
     zero, // media time (s) that became 0 in the file
     tracks: outTracks.map(t => ({ id: t.id, handler: t.handler, timescale: t.timescale }))
@@ -390,6 +465,5 @@ export function buildMp4(sources, { inPlace = false, text = [] } = {}) {
       return { moof: f.moof, rest, restSize: rest.length, moofOffset: f.moofOffset };
     }))
   })), { text });
-  const parts = [...plan.header, ...plan.body.flatMap(f => [f.moof, f.rest])];
-  return { parts, size: plan.size, duration: plan.duration, tracks: plan.tracks };
+  return { parts: [...plan.header, ...plan.body], size: plan.size, duration: plan.duration, tracks: plan.tracks };
 }

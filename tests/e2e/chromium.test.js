@@ -1080,12 +1080,11 @@ test('Engine A and Engine B: file sizes on the same streams', async (t) => {
   for (const r of rows) assert.ok(r.ratio < 1.1, `Engine A file ${r.ratio}x Engine B's for ${r.label}`);
 });
 
-test('download: fMP4 HLS becomes one seekable MP4 (ftyp, moov, sidx, fragments)', async () => {
+test('download: fMP4 HLS becomes one plain, seekable MP4 (ftyp, moov, mdat)', async () => {
   const { state, data, name } = await downloadVia(`${ORIGIN}/hls-real/index.m3u8`, 'Test Clip S01E02');
   assert.equal(state.state, 'done', JSON.stringify(state));
   assert.equal(name, 'Test Clip S01E02.mp4');
-  assert.deepEqual(boxTypes(data).slice(0, 3), ['ftyp', 'moov', 'sidx']);
-  assert.equal(boxTypes(data).filter(t => t === 'moof').length, 12);
+  assert.deepEqual(boxTypes(data), ['ftyp', 'moov', 'mdat']);
   assert.deepEqual(state.tracks.map(t => t.handler), ['vide']);
   const media = await probeMedia(data, 'video/mp4');
   assert.ok(Math.abs(media.duration - 24) < 1.5, `duration ${media.duration}`);
@@ -1138,26 +1137,24 @@ function tx3gTexts(buf) {
   };
   const top = boxes(0, buf.length);
   const moov = top.find(b => b.type === 'moov');
-  const textIds = boxes(moov.body, moov.end).filter(b => b.type === 'trak').filter(t => {
-    const mdia = boxes(t.body, t.end).find(b => b.type === 'mdia');
-    const hdlr = boxes(mdia.body, mdia.end).find(b => b.type === 'hdlr');
-    return buf.toString('latin1', hdlr.body + 8, hdlr.body + 12) === 'sbtl';
-  }).map(t => buf.readUInt32BE(boxes(t.body, t.end).find(b => b.type === 'tkhd').body + 12));
-  const texts = Object.fromEntries(textIds.map(id => [id, []]));
-  for (let i = 0; i < top.length; i++) {
-    if (top[i].type !== 'moof') continue;
-    const traf = boxes(top[i].body, top[i].end).find(b => b.type === 'traf');
-    const tfhd = boxes(traf.body, traf.end).find(b => b.type === 'tfhd');
-    const id = buf.readUInt32BE(tfhd.body + 4);
-    if (!texts[id]) continue;
-    const trun = boxes(traf.body, traf.end).find(b => b.type === 'trun');
-    const count = buf.readUInt32BE(trun.body + 4);
-    let p = top[i].start + buf.readInt32BE(trun.body + 8);
-    for (let k = 0; k < count; k++) {
-      const size = buf.readUInt32BE(trun.body + 12 + k * 8 + 4);
-      const len = buf.readUInt16BE(p);
-      if (len) texts[id].push(buf.toString('utf8', p + 2, p + 2 + len));
-      p += size;
+  const inside = (box, ...types) => types.reduce((p, type) => boxes(p.body, p.end).find(x => x.type === type), box);
+  const texts = {};
+  for (const trak of boxes(moov.body, moov.end).filter(b => b.type === 'trak')) {
+    const hdlr = inside(trak, 'mdia', 'hdlr');
+    if (buf.toString('latin1', hdlr.body + 8, hdlr.body + 12) !== 'sbtl') continue;
+    const list = texts[buf.readUInt32BE(inside(trak, 'tkhd').body + 12)] = [];
+    const stbl = inside(trak, 'mdia', 'minf', 'stbl');
+    const [stsc, stsz, stco] = ['stsc', 'stsz', 'stco'].map(type => inside(stbl, type).body);
+    const runs = Array.from({ length: buf.readUInt32BE(stsc + 4) }, (_, i) => [buf.readUInt32BE(stsc + 8 + 12 * i), buf.readUInt32BE(stsc + 12 + 12 * i)]);
+    let sample = 0;
+    for (let c = 0; c < buf.readUInt32BE(stco + 4); c++) {
+      let p = buf.readUInt32BE(stco + 8 + 4 * c);
+      const count = runs.filter(([first]) => first <= c + 1).pop()[1];
+      for (let k = 0; k < count; k++, sample++) {
+        const len = buf.readUInt16BE(p);
+        if (len) list.push(buf.toString('utf8', p + 2, p + 2 + len));
+        p += buf.readUInt32BE(stsz + 12 + 4 * sample);
+      }
     }
   }
   return texts;
@@ -1220,7 +1217,11 @@ test('download: MPEG-TS HLS with muxed audio is transmuxed into one MP4 (network
   const data = fs.readFileSync(file);
   fs.rmSync(file, { force: true });
   assert.deepEqual(state.tracks.map(t => t.handler).sort(), ['soun', 'vide']);
-  assert.deepEqual(boxTypes(data).slice(0, 3), ['ftyp', 'moov', 'sidx']);
+  assert.deepEqual(boxTypes(data), ['ftyp', 'moov', 'mdat']);
+  // the movie header has the whole length, not the first TS segment's (issue #3)
+  const mvhd = data.indexOf('mvhd', 0, 'latin1') + 4;
+  const headerSeconds = data.readUInt32BE(mvhd + 16) / data.readUInt32BE(mvhd + 12);
+  assert.ok(Math.abs(headerSeconds - state.manifestDuration) < 2, `mvhd says ${headerSeconds} s, playlist ${state.manifestDuration}`);
   const media = await probeMedia(data, 'video/mp4');
   assert.ok(Math.abs(media.duration - state.manifestDuration) < 2, `duration ${media.duration} vs playlist ${state.manifestDuration}`);
   assert.ok(Math.abs(media.seekedTo - 15) < 1.5, `seek landed at ${media.seekedTo}`);
@@ -1233,9 +1234,7 @@ test('download: a long stream waits in IndexedDB, not RAM, and the storage is re
   assert.equal(state.storage, 'indexeddb');
   assert.ok(data.length > 60 * 1024 * 1024, `file only ${data.length} bytes`);
   assert.equal(data.length, state.size);
-  assert.deepEqual(boxTypes(data).slice(0, 3), ['ftyp', 'moov', 'sidx']);
-  assert.equal(boxTypes(data).filter(t => t === 'moof').length, 60);
-  assert.equal(boxTypes(data).filter(t => t === 'free').length, 60, 'media data (incl. padding) was not carried over');
+  assert.deepEqual(boxTypes(data), ['ftyp', 'moov', 'mdat']);
   assert.ok(Math.abs(state.duration - 120) < 3, `duration ${state.duration}`);
   t.diagnostic(`file ${(data.length / 1048576).toFixed(1)} MB, held at most ${(state.peakHeld / 1048576).toFixed(1)} MB, storage ${state.storage}`);
   // What the downloader itself held at once: a few segments, not the 61 MB file
@@ -1317,7 +1316,7 @@ test('download: "save straight to a folder" writes the same MP4 there (no browse
   assert.equal(r.state.storage, 'folder');
   assert.deepEqual(r.names, ['Folder Clip.mp4'], 'parts folder left behind or file missing');
   const data = Buffer.from(r.files['Folder Clip.mp4'], 'base64');
-  assert.deepEqual(boxTypes(data).slice(0, 3), ['ftyp', 'moov', 'sidx']);
+  assert.deepEqual(boxTypes(data), ['ftyp', 'moov', 'mdat']);
   assert.ok(data.equals(normal.data), `folder file differs from the normal download (${data.length} vs ${normal.data.length} bytes)`);
   assert.match(r.status, /folder you chose/);
   assert.equal(r.again, false, '"Save again" offered for a folder save');
@@ -1440,7 +1439,7 @@ for (const [name, file] of [['Vidstack/hls.js', 'player.html'], ['Shaka', 'playe
     assert.equal(saved.state.fromCache, 61);
     assert.equal(saved.state.fromNetwork, 0);
     assert.equal(saved.state.stored, 0, 'cached segments were copied into the download page');
-    assert.deepEqual(boxTypes(saved.data).slice(0, 3), ['ftyp', 'moov', 'sidx']);
+    assert.deepEqual(boxTypes(saved.data), ['ftyp', 'moov', 'mdat']);
     assert.ok(Math.abs(saved.state.duration - 120) < 3, `duration ${saved.state.duration}`);
     // once saved, a tap asks before writing another copy
     await until(() => run.page.evaluate(() => /^Saved/.test(document.querySelector('.sap-save').title)), { timeout: 10000 });

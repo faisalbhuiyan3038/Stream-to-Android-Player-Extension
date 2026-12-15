@@ -56,7 +56,7 @@
 - [x] 2.1 **Save with the `downloads` API.** Add `downloads` to both manifests.
   - The download page saves through `downloads.download({url: blobUrl, filename, saveAs:false, conflictAction:'uniquify'})`.
   - On Chrome, `onDeterminingFilename` forces the name (bg:7359).
-  - Fallback is the existing `<a download>`: when the API is missing (Firefox for Android without it) or the call is refused.
+  - Fallback is the existing `<a download>`: when the API is missing, the call is refused, or on Firefox for Android, where `downloads.download` exists but never answers (no GeckoView download delegate).
 - [~] 2.2 (completion tracked: "Show file" / broke-off message; segments are kept until the tab closes so "Save again" keeps working) **Track the save to completion** with `downloads.onChanged` / `search`.
   - Then delete the segments and IndexedDB database at once. This fixes the known issue "segments stay until the tab closes".
   - An interrupted save keeps the data for 10 min with **Save again** (export recovery, bg:7461).

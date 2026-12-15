@@ -52,6 +52,7 @@ let currentDomain = '';
 // ─── Init ─────────────────────────────────────────────────────────────────────
 
 document.addEventListener('DOMContentLoaded', async () => {
+  document.getElementById('version').textContent = `v${browser.runtime.getManifest().version}`;
   initTabs();
   // Load settings and platform directly to avoid background script wake-up race conditions
   const storageResult = await browser.storage.local.get('settings');

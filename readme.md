@@ -6,10 +6,13 @@
 A browser extension to detect streaming videos (HLS, DASH, MP4) and send them to your preferred media player on Android and desktop, play them in a built-in player, or save them as MP4. Supports VLC, MPV, MX Player and other players.
 
 ## Changelog
+### 2.2
+- **Downloaded MP4s show the right length and seek in more players**: downloads, and Save in the built-in players, are now normal MP4 files instead of fragmented ones. Before, some players (e.g. Samsung's) showed a wrong length, such as 3 seconds for a 3-minute video, and could not seek (issue #3).
+- **Firefox for Android**: downloads no longer get stuck at "Putting the MP4 together…" (a 2.0 bug). Firefox itself decides there whether to ask where to save.
+- The popup shows the real version number.
 ### 2.0
 - **Play a file from this device**: popup **Streams** tab → "Play a file from this device" opens your chosen built-in player, which asks for a video (and optional subtitle files: SRT, VTT, ASS, TTML) on your PC or phone. Subtitles, resume position, speed, audio effects and keys work as for streams. MKV plays where the browser itself plays it (Chrome; Firefox 145+ with H.264/AAC).
 
-Merged with the author's download extension (vid-downloader):
 - **Downloads that used to break off now finish**: on streams with a separate audio track, video and audio are fetched side by side, and links that expire during a long download are renewed by reading the playlist again (before, such a download could fail with "HTTP 404" half way). Short server hiccups are retried, broken connections continue where they stopped, and a piece that never loads no longer fails the whole file: the page offers **Retry failed pieces**, **Save anyway** (that stretch is left out of sound and picture alike) or **Try ffmpeg instead**.
 - **Saved without asking**: finished downloads go straight into the browser's download folder, under the video's title, even when the browser is set to ask (popup **Download** tab, "Ask where to save" to get the dialog back). Chrome's own "Ask where to save each file" setting still asks; **Save straight to a folder** never does.
 - **Second download engine, ffmpeg** (vid-downloader's): downloads any format (WebM, MKV, …), **records live streams** (Record, then Stop and save) and saves **audio only** (as it is, M4A or MP3). The download page picks automatically (the fast engine first, ffmpeg when it cannot do a stream), or you choose; the choice is remembered.

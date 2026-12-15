@@ -442,7 +442,7 @@ export async function downloadManifest({ shaka, manifest, choice, parallel = 4, 
     }
   }
   const plan = planMp4(sources.filter(Boolean), { text });
-  const blob = new Blob([...plan.header, ...plan.body.flatMap(f => [f.moof, f.rest])], { type: 'video/mp4' });
+  const blob = new Blob([...plan.header, ...plan.body], { type: 'video/mp4' });
   if (blob.size !== plan.size) throw new Error(`Assembled ${blob.size} bytes, expected ${plan.size}`);
   const result = { blob, size: plan.size, duration: plan.duration, zero: plan.zero, tracks: plan.tracks, peakHeld: held.peak, storage: store.kind || 'memory', stored };
   if (missing) result.missing = missing;

@@ -3,8 +3,8 @@
 // VLC, mpv/ffmpeg, Windows' player and QuickTime read.
 // A tx3g track is a sequence of samples that cover the timeline without gaps or overlaps; each
 // sample is one text (empty = nothing shown). Overlapping cues are therefore flattened first.
-// src/mp4-merge.mjs places one text fragment next to each video fragment, so a player that seeks
-// with the sidx index finds the subtitles of that part of the video in the same place.
+// src/mp4-merge.mjs places one piece of text next to each piece of video, so a player that seeks
+// finds the subtitles of that part of the video in the same place.
 
 const enc = new TextEncoder();
 
@@ -28,7 +28,6 @@ function box(type, ...payloads) {
 const u8 = (...v) => new Uint8Array(v);
 function u16(v) { return u8((v >>> 8) & 255, v & 255); }
 function u32(v) { return u8((v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255); }
-function u64(v) { return concat([u32(Math.floor(v / 4294967296)), u32(v >>> 0)]); }
 const fullBox = (type, version, flags, ...payloads) => box(type, u8(version, (flags >>> 16) & 255, (flags >>> 8) & 255, flags & 255), ...payloads);
 
 // ISO 639-1 → ISO 639-2/T (what the mdhd language field holds)
@@ -93,7 +92,8 @@ function tx3gSampleEntry() {
     box('ftab', u16(1), u16(1), u8(font.length), font));
 }
 
-// trak of one subtitle track (timescale 1000). `enabled`: the track players show by default.
+// trak of one subtitle track (timescale 1000). src/mp4-merge.mjs fills in its duration and sample
+// tables. `enabled`: the track players show by default.
 export function textTrak(id, { language = '', label = '', enabled = false } = {}) {
   const matrix = concat([u32(0x00010000), u32(0), u32(0), u32(0), u32(0x00010000), u32(0), u32(0), u32(0), u32(0x40000000)]);
   const tkhd = fullBox('tkhd', 0, enabled ? 3 : 2,
@@ -105,19 +105,11 @@ export function textTrak(id, { language = '', label = '', enabled = false } = {}
   const hdlr = fullBox('hdlr', 0, 0, u32(0), enc.encode('sbtl'), new Uint8Array(12), name, u8(0));
   const dinf = box('dinf', fullBox('dref', 0, 0, u32(1), fullBox('url ', 0, 1)));
   const stbl = box('stbl',
-    fullBox('stsd', 0, 0, u32(1), tx3gSampleEntry()),
-    fullBox('stts', 0, 0, u32(0)),
-    fullBox('stsc', 0, 0, u32(0)),
-    fullBox('stsz', 0, 0, u32(0), u32(0)),
-    fullBox('stco', 0, 0, u32(0)));
+    fullBox('stsd', 0, 0, u32(1), tx3gSampleEntry()));
   const minf = box('minf', fullBox('nmhd', 0, 0), dinf, stbl);
   const parts = [tkhd, box('mdia', mdhd, hdlr, minf)];
   if (label) parts.push(box('udta', box('name', enc.encode(label))));
   return box('trak', ...parts);
-}
-
-export function textTrex(id) {
-  return fullBox('trex', 0, 0, u32(id), u32(1), u32(0), u32(0), u32(0));
 }
 
 function sampleBytes(text) {
@@ -144,18 +136,8 @@ export function samplesBetween(flat, fromMs, toMs) {
   return samples;
 }
 
-// One moof+mdat for a text track. The moof uses default-base-is-moof, so it stays valid wherever
-// it is placed. Returns { moof, mdat, seqAt } (seqAt: offset of the mfhd sequence number).
-export function textFragment(trackId, startMs, samples) {
+// The bytes of such samples, one after the other, and what the sample tables need to know
+export function textSamples(samples) {
   const data = samples.map(s => sampleBytes(s.text));
-  const mdat = box('mdat', ...data);
-  const build = (dataOffset) => box('moof',
-    fullBox('mfhd', 0, 0, u32(0)),
-    box('traf',
-      fullBox('tfhd', 0, 0x020000, u32(trackId)),
-      fullBox('tfdt', 1, 0, u64(startMs)),
-      fullBox('trun', 0, 0x000301, u32(samples.length), u32(dataOffset),
-        ...samples.flatMap((s, i) => [u32(s.duration), u32(data[i].length)]))));
-  const size = build(0).length;
-  return { moof: build(size + 8), mdat, seqAt: 20 };
+  return { data: concat(data), sizes: data.map(d => d.length), durations: samples.map(s => s.duration) };
 }
