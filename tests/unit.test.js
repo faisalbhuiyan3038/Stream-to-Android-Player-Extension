@@ -42,9 +42,10 @@ const bg = loadBackground();
 const run = code => vm.runInContext(code, bg);
 
 const popupContext = vm.createContext({ chrome: {}, document: { addEventListener() {} } });
+vm.runInContext(fs.readFileSync(path.join(root, 'shared.js'), 'utf8'), popupContext, { filename: 'shared.js' });
 vm.runInContext(fs.readFileSync(path.join(root, 'popup.js'), 'utf8'), popupContext, { filename: 'popup.js' });
 
-test('popup stream sorting prioritizes resolution, then bitrate and stream metadata', () => {
+test('shared stream sorting prioritizes resolution, then bitrate and stream metadata', () => {
   const items = [
     { type: 'mp4', quality: '720p' },
     { type: 'm3u8', quality: '1080p', variants: [{ height: 1080, bandwidth: 2400000 }] },
@@ -53,7 +54,7 @@ test('popup stream sorting prioritizes resolution, then bitrate and stream metad
     { type: 'mp4', quality: '1080p', variants: [{ height: 1080, bandwidth: 5000000 }] },
     { type: 'm3u8', quality: 'Auto', duration: 120 }
   ];
-  const sorted = Array.from(popupContext.sortStreamsByQuality(items));
+  const sorted = Array.from(popupContext.StreamShared.sortStreamsByQuality(items));
   assert.deepEqual(sorted.map(item => item.quality), ['4K', '1440p', '1080p', '1080p', '720p', 'Auto']);
   assert.equal(sorted[2].variants[0].bandwidth, 5000000);
 
@@ -64,16 +65,17 @@ test('popup stream sorting prioritizes resolution, then bitrate and stream metad
     { id: 'direct', type: 'mp4', quality: '1080p', bitrate: 2000, size: 1000, duration: 30 },
     { id: 'duration', type: 'mp4', quality: '1080p', bitrate: 2000, size: 1000 }
   ];
-  assert.deepEqual(Array.from(popupContext.sortStreamsByQuality(ties)).map(item => item.id),
+  assert.deepEqual(Array.from(popupContext.StreamShared.sortStreamsByQuality(ties)).map(item => item.id),
     ['bitrate', 'size', 'playlist', 'direct', 'duration']);
 });
 
-test('popup separates segment, subtitle and unlabelled hash entries from video cards', () => {
-  const isSecondary = popupContext.isSecondaryStream;
+test('shared classification separates segments and tiny media fragments from video cards', () => {
+  const isSecondary = popupContext.StreamShared.isSecondaryStream;
   assert.equal(isSecondary({ type: 'ts', url: 'https://cdn.test/segment.ts' }), true);
   assert.equal(isSecondary({ type: 'video', url: 'https://cdn.test/captions.vtt' }), true);
   assert.equal(isSecondary({ type: 'mp4', url: 'https://cdn.test/a1b2c3d4e5f60718293a4b5c.mp4', title: 'Page title' }), true);
   assert.equal(isSecondary({ type: 'mp4', url: 'https://cdn.test/a1b2c3d4e5f60718293a4b5c.mp4', quality: '1080p' }), false);
+  assert.equal(isSecondary({ type: 'mp4', url: 'https://cdn.test/fragment.mp4', size: 1024 }), true);
   assert.equal(isSecondary({ type: 'mp4', url: 'https://cdn.test/video.mp4' }), false);
 });
 

@@ -15,6 +15,7 @@ const EXTENSION_FILES = [
   'popup.html',
   'popup.css',
   'popup.js',
+  'stream-ui.css',
   'styles.css',
   'player.html',
   'player.bundle.css',

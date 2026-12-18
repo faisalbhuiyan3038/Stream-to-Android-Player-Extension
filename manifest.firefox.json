@@ -37,7 +37,8 @@
         "<all_urls>"
       ],
       "css": [
-        "styles.css"
+        "styles.css",
+        "stream-ui.css"
       ],
       "js": [
         "shared.js",

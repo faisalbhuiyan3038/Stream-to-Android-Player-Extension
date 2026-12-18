@@ -84,9 +84,9 @@ async function until(fn, { timeout = 12000, interval = 250 } = {}) {
   return last;
 }
 
-const readItems = () => driver.executeScript(() => [...document.querySelectorAll('.stream-item')].map(e => ({
-  name: e.querySelector('.stream-name').textContent,
-  quality: (e.querySelector('.quality-badge') || {}).textContent || '',
+const readItems = () => driver.executeScript(() => [...document.querySelectorAll('.stream-card')].map(e => ({
+  name: e.querySelector('.stream-card-name').textContent,
+  quality: (e.querySelector('.stream-card-badge.quality') || {}).textContent || '',
   duration: (e.querySelector('.duration-badge') || {}).textContent || '',
   subs: (e.querySelector('.sub-badge') || {}).textContent || '',
   variants: [...e.querySelectorAll('.v-quality option')].map(o => o.textContent),
@@ -146,7 +146,7 @@ test('subtitles: <track> and network subtitles give a CC badge', async () => {
 
 // ── phase 1: detection signals, patterns, titles (same scenarios as the Chromium suite) ──
 
-const readSubtitles = () => driver.executeScript(() => [...document.querySelectorAll('.stream-item .stream-subtitle')].map(e => e.textContent));
+const readSubtitles = () => driver.executeScript(() => [...document.querySelectorAll('.stream-card .stream-card-title')].map(e => e.textContent));
 
 test('error responses are not listed as streams', async () => {
   await open('/p/missing');
@@ -238,7 +238,7 @@ test('button: drag moves it to the left edge and the spot is remembered after a 
   const rect = () => driver.executeScript(() => {
     const r = document.getElementById('video-handler-button').getBoundingClientRect();
     const b = document.getElementById('video-handler-button');
-    return { x: r.x, y: r.y, vw: document.documentElement.clientWidth, vh: window.innerHeight, display: b.style.display, items: document.querySelectorAll('.stream-item').length, t: performance.now() | 0 };
+    return { x: r.x, y: r.y, vw: document.documentElement.clientWidth, vh: window.innerHeight, display: b.style.display, items: document.querySelectorAll('.stream-card').length, t: performance.now() | 0 };
   });
   // The list items exist a moment before the button is shown and positioned
   await until(async () => (await rect()).display === 'flex');

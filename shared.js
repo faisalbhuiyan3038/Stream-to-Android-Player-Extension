@@ -16,6 +16,181 @@
     return `${m}:${s.toString().padStart(2, '0')}`;
   }
 
+  const STREAM_ACTION_ICONS = {
+    play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 10 6-10 6z"/></svg>',
+    download: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 17v3h14v-3"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>',
+    share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>',
+    external: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="13" rx="2"/><path d="M8 21h8m-4-3v3"/></svg>'
+  };
+
+  function streamResolution(item) {
+    const heightOf = label => {
+      const text = String(label || '').toLowerCase();
+      if (/\b8k\b/.test(text)) return 4320;
+      if (/\b4k\b/.test(text)) return 2160;
+      const match = /(\d{3,4})\s*p\b/i.exec(text);
+      return match ? Number(match[1]) : 0;
+    };
+    return Math.max(heightOf(item.quality), ...(item.variants || []).map(v => Number(v.height) || heightOf(v.label)));
+  }
+
+  function sortStreamsByQuality(items) {
+    const bitrateOf = item => Math.max(
+      Number(item.bitrate) || 0,
+      Number(item.bandwidth) || 0,
+      ...((item.variants || []).map(v => Number(v.bandwidth) || 0))
+    );
+    const hasDuration = item => Number.isFinite(Number(item.duration)) && Number(item.duration) > 0;
+    const typePriority = item => ({ m3u8: 3, mpd: 3, mp4: 2, video: 2, audio: 1, ts: 0 }[item.type] || 0);
+    return [...items].sort((a, b) =>
+      streamResolution(b) - streamResolution(a) ||
+      bitrateOf(b) - bitrateOf(a) ||
+      (Number(b.size) || 0) - (Number(a.size) || 0) ||
+      (Number(hasDuration(b)) - Number(hasDuration(a))) ||
+      typePriority(b) - typePriority(a)
+    );
+  }
+
+  function isSecondaryStream(stream) {
+    const url = String(stream.url || '').split(/[?#]/, 1)[0].toLowerCase();
+    const extension = /\.([a-z0-9]+)$/.exec(url)?.[1] || '';
+    if (['audio', 'ts'].includes(stream.type)) return true;
+    if (['m4s', 'aac', 'vtt', 'srt', 'ass', 'ssa', 'ttml', 'sub'].includes(extension)) return true;
+    const file = url.split('/').pop() || '';
+    const opaqueName = /^(?:[a-f0-9]{24,}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:\.[a-z0-9]+)?$/i.test(file);
+    const hasVideoMetadata = stream.quality || stream.duration || stream.size || (stream.variants || []).length;
+    const tinySegment = Number(stream.size) > 0 && Number(stream.size) < 128 * 1024 &&
+      !stream.quality && !stream.duration && !(stream.variants || []).length &&
+      /^(?:mp4|m4v|webm)$/.test(extension);
+    return (opaqueName && !hasVideoMetadata) || tinySegment;
+  }
+
+  function createStreamCard(doc, stream, options = {}) {
+    const card = doc.createElement('article');
+    card.className = 'stream-card';
+    if (options.best) card.classList.add('is-best');
+    if (options.onCardClick) {
+      card.tabIndex = 0;
+      card.setAttribute('role', 'group');
+      card.setAttribute('aria-label', stream.displayName || stream.name || 'Detected stream');
+      const activate = event => {
+        Promise.resolve().then(() => options.onCardClick(event)).then(success => {
+          card.dataset.state = success === false ? 'error' : 'success';
+          setTimeout(() => { card.dataset.state = ''; }, 1200);
+        }).catch(() => {
+          card.dataset.state = 'error';
+          setTimeout(() => { card.dataset.state = ''; }, 1200);
+        });
+      };
+      card.addEventListener('click', activate);
+      card.addEventListener('keydown', event => {
+        if (event.target !== card) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          activate(event);
+        }
+      });
+    }
+
+    const info = doc.createElement('div');
+    info.className = 'stream-card-info';
+    if (options.best) {
+      const best = doc.createElement('span');
+      best.className = 'stream-card-badge best';
+      best.textContent = 'BEST';
+      info.appendChild(best);
+    }
+    const name = doc.createElement('span');
+    name.className = 'stream-card-name';
+    name.textContent = stream.displayName || stream.name || stream.type || 'Stream';
+    name.title = stream.url || '';
+    info.appendChild(name);
+    const subtitle = options.subtitle || stream.title || stream.pageTitle || '';
+    if (subtitle) {
+      const title = doc.createElement('span');
+      title.className = 'stream-card-title';
+      title.textContent = subtitle;
+      info.appendChild(title);
+    }
+
+    const meta = doc.createElement('div');
+    meta.className = 'stream-card-meta';
+    const addBadge = (kind, text, title) => {
+      const badge = doc.createElement('span');
+      badge.className = `stream-card-badge ${kind}`;
+      badge.textContent = text;
+      if (title) badge.title = title;
+      meta.appendChild(badge);
+    };
+    if (stream.quality) addBadge('quality', stream.quality);
+    if (stream.duration) addBadge('duration', formatDuration(stream.duration));
+    else if (stream.size) addBadge('duration', formatSize(stream.size));
+    if (stream.drm || stream.encryption) {
+      const drmTitle = stream.drm
+        ? `Protected (${stream.encryption || 'DRM'}): cannot be downloaded or played here`
+        : `Encrypted (${stream.encryption}); the built-in player and downloader decrypt it`;
+      addBadge('drm', stream.drm ? 'DRM' : 'AES', drmTitle);
+    }
+    const subtitles = options.subtitles || [];
+    if (subtitles.length) addBadge('subs', `CC ${subtitles.length}`, subtitles.map(s => s.label).join('\n'));
+
+    if ((stream.variants || []).length > 1) {
+      const select = doc.createElement('select');
+      select.className = 'stream-card-quality';
+      select.title = 'Quality';
+      select.setAttribute('aria-label', 'Stream quality');
+      const auto = doc.createElement('option');
+      auto.value = '';
+      auto.textContent = 'Auto';
+      select.appendChild(auto);
+      for (const variant of stream.variants) {
+        const option = doc.createElement('option');
+        option.value = variant.url;
+        option.textContent = variant.label;
+        select.appendChild(option);
+      }
+      select.value = options.selectedVariant || '';
+      select.addEventListener('click', event => event.stopPropagation());
+      select.addEventListener('change', () => options.onVariantChange && options.onVariantChange(select.value));
+      meta.appendChild(select);
+    }
+    info.appendChild(meta);
+    card.appendChild(info);
+
+    const actions = doc.createElement('div');
+    actions.className = 'stream-card-actions';
+    for (const action of options.actions || []) {
+      const button = doc.createElement('button');
+      button.type = 'button';
+      button.className = `stream-card-action ${action.className || ''}`.trim();
+      button.title = action.title;
+      button.setAttribute('aria-label', action.title);
+      button.innerHTML = STREAM_ACTION_ICONS[action.icon] || '';
+      button.addEventListener('click', event => {
+        event.stopPropagation();
+        button.disabled = true;
+        button.dataset.state = 'pending';
+        Promise.resolve().then(() => action.onClick ? action.onClick(button, event) : false).then(success => {
+          button.dataset.state = success === false ? 'error' : 'success';
+          setTimeout(() => {
+            button.dataset.state = '';
+            button.disabled = false;
+          }, 1200);
+        }).catch(() => {
+          button.dataset.state = 'error';
+          setTimeout(() => {
+            button.dataset.state = '';
+            button.disabled = false;
+          }, 1200);
+        });
+      });
+      actions.appendChild(button);
+    }
+    if (actions.childElementCount) card.appendChild(actions);
+    return card;
+  }
+
   // Builds an intent:// URL. `player` is a key of ANDROID_PLAYERS (explicit package) or
   // anything else for the generic "open with" chooser. Web intents can only carry
   // string extras, so only the title (all players) and one subtitle (VLC) are forwarded.
@@ -457,6 +632,7 @@
 
   root.StreamShared = {
     ANDROID_PLAYERS, formatDuration, formatSize, buildAndroidIntent, launchAndroidIntent, shareToAndroid, resolveActionUrl, addMissingQuery,
+    STREAM_ACTION_ICONS, sortStreamsByQuality, isSecondaryStream, createStreamCard,
     parseDomainRule, matchesDomainRule, matchesDomainList, validateDomainList,
     parseCustomPatterns, compileCustomPatterns, matchCustomPattern,
     cleanPageTitle, levenshtein,

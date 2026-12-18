@@ -429,45 +429,6 @@ async function initButtonPositionControls() {
 
 // ─── Stream list for the current tab ─────────────────────────────────────────
 
-function sortStreamsByQuality(items) {
-  const resolutionOf = item => {
-    const quality = String(item.quality || '');
-    const labelHeight = label => {
-      const text = String(label || '').toLowerCase();
-      if (/\b8k\b/.test(text)) return 4320;
-      if (/\b4k\b/.test(text)) return 2160;
-      const match = /(\d{3,4})\s*p\b/i.exec(text);
-      return match ? Number(match[1]) : 0;
-    };
-    return Math.max(labelHeight(quality), ...(item.variants || []).map(v => Number(v.height) || labelHeight(v.label)));
-  };
-  const bitrateOf = item => Math.max(
-    Number(item.bitrate) || 0,
-    Number(item.bandwidth) || 0,
-    ...((item.variants || []).map(v => Number(v.bandwidth) || 0))
-  );
-  const hasDuration = item => Number.isFinite(Number(item.duration)) && Number(item.duration) > 0;
-  const typePriority = item => ({ m3u8: 3, mpd: 3, mp4: 2, video: 2, audio: 1, ts: 0 }[item.type] || 0);
-
-  return [...items].sort((a, b) =>
-    resolutionOf(b) - resolutionOf(a) ||
-    bitrateOf(b) - bitrateOf(a) ||
-    (Number(b.size) || 0) - (Number(a.size) || 0) ||
-    (Number(hasDuration(b)) - Number(hasDuration(a))) ||
-    typePriority(b) - typePriority(a)
-  );
-}
-
-function isSecondaryStream(stream) {
-  const url = String(stream.url || '').split(/[?#]/, 1)[0].toLowerCase();
-  const extension = /\.([a-z0-9]+)$/.exec(url)?.[1] || '';
-  if (['audio', 'ts'].includes(stream.type)) return true;
-  if (['m4s', 'aac', 'vtt', 'srt', 'ass', 'ssa', 'ttml', 'sub'].includes(extension)) return true;
-  const file = url.split('/').pop() || '';
-  const opaqueName = /^(?:[a-f0-9]{24,}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:\.[a-z0-9]+)?$/i.test(file);
-  return opaqueName && !stream.quality && !stream.duration && !stream.size && !(stream.variants || []).length;
-}
-
 async function renderStreamList(tabId, settings, platform) {
   const list = document.getElementById('stream-list');
   const otherList = document.getElementById('other-streams');
@@ -486,110 +447,51 @@ async function renderStreamList(tabId, settings, platform) {
 
   const isAndroid = platform === 'android';
   const chosen = new Map(); // stream.url -> variant url
-  const sorted = sortStreamsByQuality(streams);
-  const primaryStreams = sorted.filter(stream => !isSecondaryStream(stream));
-  const secondaryStreams = sorted.filter(isSecondaryStream);
-
+  const sorted = StreamShared.sortStreamsByQuality(streams);
+  const primaryStreams = sorted.filter(stream => !StreamShared.isSecondaryStream(stream));
+  const secondaryStreams = sorted.filter(StreamShared.isSecondaryStream);
   const renderStream = (stream, isBest) => {
-    const row = document.createElement('div');
-    row.className = 'stream-row';
-    if (isBest) row.classList.add('is-best');
-
-    const info = document.createElement('div');
-    info.className = 'stream-row-info';
-    if (isBest) {
-      const best = document.createElement('span');
-      best.className = 'badge best';
-      best.textContent = 'BEST';
-      info.appendChild(best);
-    }
-    const name = document.createElement('span');
-    name.className = 'stream-row-name';
-    name.textContent = stream.displayName || stream.name;
-    name.title = stream.url;
-    info.appendChild(name);
-    if (stream.title) {
-      const sub = document.createElement('span');
-      sub.className = 'stream-row-title';
-      sub.textContent = stream.title;
-      info.appendChild(sub);
-    }
-
-    const meta = document.createElement('div');
-    meta.className = 'stream-row-meta';
-    const addBadge = (cls, text) => {
-      const b = document.createElement('span');
-      b.className = `badge ${cls}`;
-      b.textContent = text;
-      meta.appendChild(b);
-    };
-    if (stream.quality) addBadge('quality', stream.quality);
-    if (stream.duration) addBadge('duration', StreamShared.formatDuration(stream.duration));
-    if (stream.size && !stream.duration) addBadge('duration', StreamShared.formatSize(stream.size));
-    if (stream.drm || stream.encryption) addBadge('drm', stream.drm ? 'DRM' : 'AES');
-    if (subtitles.length) addBadge('subs', `CC ${subtitles.length}`);
-    if (stream.variants && stream.variants.length > 1) {
-      const select = document.createElement('select');
-      const auto = document.createElement('option');
-      auto.value = '';
-      auto.textContent = 'Auto';
-      select.appendChild(auto);
-      for (const v of stream.variants) {
-        const o = document.createElement('option');
-        o.value = v.url;
-        o.textContent = v.label;
-        select.appendChild(o);
-      }
-      select.onchange = () => select.value ? chosen.set(stream.url, select.value) : chosen.delete(stream.url);
-      meta.appendChild(select);
-    }
-    info.appendChild(meta);
-
-    const actions = document.createElement('div');
-    actions.className = 'stream-row-actions';
     const effective = () => chosen.get(stream.url) || stream.url;
-    // Copy/share: the master when the picked quality has no sound of its own (separate audio)
     const shareable = () => StreamShared.resolveActionUrl(effective(), stream).url;
-    const addButton = (icon, title, handler) => {
-      const btn = document.createElement('button');
-      btn.className = 'row-btn';
-      btn.title = title;
-      btn.setAttribute('aria-label', title);
-      btn.innerHTML = STREAM_ACTION_ICONS[icon];
-      btn.onclick = async () => {
-        btn.disabled = true;
-        btn.dataset.state = 'pending';
-        const ok = await handler().catch(() => false);
-        btn.dataset.state = ok ? 'success' : 'error';
-        setTimeout(() => {
-          btn.dataset.state = '';
-          btn.disabled = false;
-        }, 1200);
-      };
-      actions.appendChild(btn);
-    };
     const viaBackground = type => async () => {
-      const r = await browser.runtime.sendMessage({ type, tabId, url: effective(), streamUrl: stream.url });
-      return !!(r && r.success !== false);
+      const response = await browser.runtime.sendMessage({ type, tabId, url: effective(), streamUrl: stream.url });
+      return !!(response && response.success !== false);
     };
-
-    if (isAndroid) {
-      addButton('share', 'Share / open in player', async () => {
-        StreamShared.shareToAndroid(window, shareable(),stream.title || stream.displayName || stream.name, settings.androidPlayer, subtitles[0] && subtitles[0].url);
+    const actions = [{
+      icon: isAndroid ? 'share' : 'external',
+      title: isAndroid ? 'Share / open in player' : 'Open in External Player',
+      onClick: async () => {
+        if (isAndroid) {
+          StreamShared.shareToAndroid(window, shareable(), stream.title || stream.displayName || stream.name, settings.androidPlayer, subtitles[0] && subtitles[0].url);
+          return true;
+        }
+        return viaBackground('openExternalPlayer')();
+      }
+    }, {
+      icon: 'copy',
+      title: 'Copy URL',
+      onClick: async () => {
+        await navigator.clipboard.writeText(shareable());
         return true;
-      });
-    } else {
-      addButton('external', 'Open in External Player', viaBackground('openExternalPlayer'));
-    }
-    addButton('copy', 'Copy URL', async () => { await navigator.clipboard.writeText(shareable()); return true; });
-    addButton('play', 'Play in Browser', viaBackground('openWebPlayer'));
-    if (settings.showDownloadIcon) {
-      addButton('download', 'Download as MP4', viaBackground('downloadStream'));
-    }
-
-    row.appendChild(info);
-    row.appendChild(actions);
-    return row;
+      }
+    }, {
+      icon: 'play',
+      title: 'Play in Browser',
+      onClick: viaBackground('openWebPlayer')
+    }];
+    if (settings.showDownloadIcon) actions.push({
+      icon: 'download',
+      title: 'Download as MP4',
+      onClick: viaBackground('downloadStream')
+    });
+    const card = StreamShared.createStreamCard(document, stream, {
+      best: isBest,
+      subtitles,
+      selectedVariant: chosen.get(stream.url),
+      onVariantChange: url => url ? chosen.set(stream.url, url) : chosen.delete(stream.url),
+      actions
+    });
+    return card;
   };
 
   for (let i = 0; i < primaryStreams.length; i++) {
@@ -614,14 +516,6 @@ async function renderStreamList(tabId, settings, platform) {
     otherList.appendChild(details);
   }
 }
-
-const STREAM_ACTION_ICONS = {
-  play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 10 6-10 6z"/></svg>',
-  download: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 17v3h14v-3"/></svg>',
-  copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>',
-  share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>',
-  external: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="13" rx="2"/><path d="M8 21h8m-4-3v3"/></svg>'
-};
 
 // ─── Tabs ─────────────────────────────────────────────────────────────────────
 
