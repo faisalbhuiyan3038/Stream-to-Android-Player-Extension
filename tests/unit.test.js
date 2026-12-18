@@ -41,6 +41,42 @@ function loadBackground({ storage, incognito = false } = {}) {
 const bg = loadBackground();
 const run = code => vm.runInContext(code, bg);
 
+const popupContext = vm.createContext({ chrome: {}, document: { addEventListener() {} } });
+vm.runInContext(fs.readFileSync(path.join(root, 'popup.js'), 'utf8'), popupContext, { filename: 'popup.js' });
+
+test('popup stream sorting prioritizes resolution, then bitrate and stream metadata', () => {
+  const items = [
+    { type: 'mp4', quality: '720p' },
+    { type: 'm3u8', quality: '1080p', variants: [{ height: 1080, bandwidth: 2400000 }] },
+    { type: 'mpd', quality: '1440p' },
+    { type: 'mp4', quality: '4K' },
+    { type: 'mp4', quality: '1080p', variants: [{ height: 1080, bandwidth: 5000000 }] },
+    { type: 'm3u8', quality: 'Auto', duration: 120 }
+  ];
+  const sorted = Array.from(popupContext.sortStreamsByQuality(items));
+  assert.deepEqual(sorted.map(item => item.quality), ['4K', '1440p', '1080p', '1080p', '720p', 'Auto']);
+  assert.equal(sorted[2].variants[0].bandwidth, 5000000);
+
+  const ties = [
+    { id: 'bitrate', type: 'mp4', quality: '1080p', bitrate: 3000, size: 0 },
+    { id: 'size', type: 'mp4', quality: '1080p', bitrate: 2000, size: 2000 },
+    { id: 'playlist', type: 'm3u8', quality: '1080p', bitrate: 2000, size: 1000, duration: 30 },
+    { id: 'direct', type: 'mp4', quality: '1080p', bitrate: 2000, size: 1000, duration: 30 },
+    { id: 'duration', type: 'mp4', quality: '1080p', bitrate: 2000, size: 1000 }
+  ];
+  assert.deepEqual(Array.from(popupContext.sortStreamsByQuality(ties)).map(item => item.id),
+    ['bitrate', 'size', 'playlist', 'direct', 'duration']);
+});
+
+test('popup separates segment, subtitle and unlabelled hash entries from video cards', () => {
+  const isSecondary = popupContext.isSecondaryStream;
+  assert.equal(isSecondary({ type: 'ts', url: 'https://cdn.test/segment.ts' }), true);
+  assert.equal(isSecondary({ type: 'video', url: 'https://cdn.test/captions.vtt' }), true);
+  assert.equal(isSecondary({ type: 'mp4', url: 'https://cdn.test/a1b2c3d4e5f60718293a4b5c.mp4', title: 'Page title' }), true);
+  assert.equal(isSecondary({ type: 'mp4', url: 'https://cdn.test/a1b2c3d4e5f60718293a4b5c.mp4', quality: '1080p' }), false);
+  assert.equal(isSecondary({ type: 'mp4', url: 'https://cdn.test/video.mp4' }), false);
+});
+
 test('parseM3u8: master playlist yields variants', () => {
   const text = [
     '#EXTM3U',

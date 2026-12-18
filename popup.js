@@ -429,9 +429,50 @@ async function initButtonPositionControls() {
 
 // ─── Stream list for the current tab ─────────────────────────────────────────
 
+function sortStreamsByQuality(items) {
+  const resolutionOf = item => {
+    const quality = String(item.quality || '');
+    const labelHeight = label => {
+      const text = String(label || '').toLowerCase();
+      if (/\b8k\b/.test(text)) return 4320;
+      if (/\b4k\b/.test(text)) return 2160;
+      const match = /(\d{3,4})\s*p\b/i.exec(text);
+      return match ? Number(match[1]) : 0;
+    };
+    return Math.max(labelHeight(quality), ...(item.variants || []).map(v => Number(v.height) || labelHeight(v.label)));
+  };
+  const bitrateOf = item => Math.max(
+    Number(item.bitrate) || 0,
+    Number(item.bandwidth) || 0,
+    ...((item.variants || []).map(v => Number(v.bandwidth) || 0))
+  );
+  const hasDuration = item => Number.isFinite(Number(item.duration)) && Number(item.duration) > 0;
+  const typePriority = item => ({ m3u8: 3, mpd: 3, mp4: 2, video: 2, audio: 1, ts: 0 }[item.type] || 0);
+
+  return [...items].sort((a, b) =>
+    resolutionOf(b) - resolutionOf(a) ||
+    bitrateOf(b) - bitrateOf(a) ||
+    (Number(b.size) || 0) - (Number(a.size) || 0) ||
+    (Number(hasDuration(b)) - Number(hasDuration(a))) ||
+    typePriority(b) - typePriority(a)
+  );
+}
+
+function isSecondaryStream(stream) {
+  const url = String(stream.url || '').split(/[?#]/, 1)[0].toLowerCase();
+  const extension = /\.([a-z0-9]+)$/.exec(url)?.[1] || '';
+  if (['audio', 'ts'].includes(stream.type)) return true;
+  if (['m4s', 'aac', 'vtt', 'srt', 'ass', 'ssa', 'ttml', 'sub'].includes(extension)) return true;
+  const file = url.split('/').pop() || '';
+  const opaqueName = /^(?:[a-f0-9]{24,}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:\.[a-z0-9]+)?$/i.test(file);
+  return opaqueName && !stream.quality && !stream.duration && !stream.size && !(stream.variants || []).length;
+}
+
 async function renderStreamList(tabId, settings, platform) {
   const list = document.getElementById('stream-list');
+  const otherList = document.getElementById('other-streams');
   list.replaceChildren();
+  otherList.replaceChildren();
   const res = await browser.runtime.sendMessage({ type: 'getStreams', tabId }).catch(() => null);
   const streams = (res && res.streams) || [];
   const subtitles = (res && res.subtitles) || [];
@@ -445,13 +486,23 @@ async function renderStreamList(tabId, settings, platform) {
 
   const isAndroid = platform === 'android';
   const chosen = new Map(); // stream.url -> variant url
+  const sorted = sortStreamsByQuality(streams);
+  const primaryStreams = sorted.filter(stream => !isSecondaryStream(stream));
+  const secondaryStreams = sorted.filter(isSecondaryStream);
 
-  for (const stream of streams) {
+  const renderStream = (stream, isBest) => {
     const row = document.createElement('div');
     row.className = 'stream-row';
+    if (isBest) row.classList.add('is-best');
 
     const info = document.createElement('div');
     info.className = 'stream-row-info';
+    if (isBest) {
+      const best = document.createElement('span');
+      best.className = 'badge best';
+      best.textContent = 'BEST';
+      info.appendChild(best);
+    }
     const name = document.createElement('span');
     name.className = 'stream-row-name';
     name.textContent = stream.displayName || stream.name;
@@ -499,17 +550,21 @@ async function renderStreamList(tabId, settings, platform) {
     const effective = () => chosen.get(stream.url) || stream.url;
     // Copy/share: the master when the picked quality has no sound of its own (separate audio)
     const shareable = () => StreamShared.resolveActionUrl(effective(), stream).url;
-    const addButton = (label, title, handler) => {
+    const addButton = (icon, title, handler) => {
       const btn = document.createElement('button');
       btn.className = 'row-btn';
-      btn.textContent = label;
       btn.title = title;
+      btn.setAttribute('aria-label', title);
+      btn.innerHTML = STREAM_ACTION_ICONS[icon];
       btn.onclick = async () => {
-        const orig = btn.textContent;
-        btn.textContent = '⏳';
+        btn.disabled = true;
+        btn.dataset.state = 'pending';
         const ok = await handler().catch(() => false);
-        btn.textContent = ok ? '✅' : '❌';
-        setTimeout(() => btn.textContent = orig, 1200);
+        btn.dataset.state = ok ? 'success' : 'error';
+        setTimeout(() => {
+          btn.dataset.state = '';
+          btn.disabled = false;
+        }, 1200);
       };
       actions.appendChild(btn);
     };
@@ -519,24 +574,54 @@ async function renderStreamList(tabId, settings, platform) {
     };
 
     if (isAndroid) {
-      addButton('📤', 'Share / open in player', async () => {
+      addButton('share', 'Share / open in player', async () => {
         StreamShared.shareToAndroid(window, shareable(),stream.title || stream.displayName || stream.name, settings.androidPlayer, subtitles[0] && subtitles[0].url);
         return true;
       });
     } else {
-      addButton('🖥️', 'Open in External Player', viaBackground('openExternalPlayer'));
+      addButton('external', 'Open in External Player', viaBackground('openExternalPlayer'));
     }
-    addButton('📋', 'Copy URL', async () => { await navigator.clipboard.writeText(shareable()); return true; });
-    addButton('▶️', 'Play in Browser', viaBackground('openWebPlayer'));
+    addButton('copy', 'Copy URL', async () => { await navigator.clipboard.writeText(shareable()); return true; });
+    addButton('play', 'Play in Browser', viaBackground('openWebPlayer'));
     if (settings.showDownloadIcon) {
-      addButton('⬇️', 'Download as MP4', viaBackground('downloadStream'));
+      addButton('download', 'Download as MP4', viaBackground('downloadStream'));
     }
 
     row.appendChild(info);
     row.appendChild(actions);
-    list.appendChild(row);
+    return row;
+  };
+
+  for (let i = 0; i < primaryStreams.length; i++) {
+    list.appendChild(renderStream(primaryStreams[i], i === 0));
+  }
+  if (!primaryStreams.length) {
+    const empty = document.createElement('div');
+    empty.className = 'stream-empty';
+    empty.textContent = 'No video streams detected on this page yet.';
+    list.appendChild(empty);
+  }
+  if (secondaryStreams.length) {
+    const details = document.createElement('details');
+    details.className = 'secondary-streams';
+    const summary = document.createElement('summary');
+    summary.textContent = `Other / Segments (${secondaryStreams.length})`;
+    details.appendChild(summary);
+    const secondaryList = document.createElement('div');
+    secondaryList.className = 'stream-list secondary-stream-list';
+    for (const stream of secondaryStreams) secondaryList.appendChild(renderStream(stream, false));
+    details.appendChild(secondaryList);
+    otherList.appendChild(details);
   }
 }
+
+const STREAM_ACTION_ICONS = {
+  play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 10 6-10 6z"/></svg>',
+  download: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 17v3h14v-3"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>',
+  share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>',
+  external: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="13" rx="2"/><path d="M8 21h8m-4-3v3"/></svg>'
+};
 
 // ─── Tabs ─────────────────────────────────────────────────────────────────────
 
