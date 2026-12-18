@@ -29,9 +29,9 @@ async function until(fn, { timeout = 10000, interval = 200 } = {}) {
   return last;
 }
 
-const readItems = page => page.$$eval('.stream-item', els => els.map(e => ({
-  name: e.querySelector('.stream-name').textContent,
-  quality: (e.querySelector('.quality-badge') || {}).textContent || '',
+const readItems = page => page.$$eval('.stream-card', els => els.map(e => ({
+  name: e.querySelector('.stream-card-name').textContent,
+  quality: (e.querySelector('.stream-card-badge.quality') || {}).textContent || '',
   duration: (e.querySelector('.duration-badge') || {}).textContent || '',
   subs: (e.querySelector('.sub-badge') || {}).textContent || '',
   variants: [...e.querySelectorAll('.v-quality option')].map(o => o.textContent),
@@ -456,10 +456,10 @@ test('popup lists the streams of a tab', async () => {
   const tabId = await tabIdOf(page);
   const popup = await ctx.newPage();
   await popup.goto(`chrome-extension://${extId}/popup.html?tabId=${tabId}`);
-  await popup.waitForSelector('.stream-row');
-  assert.equal(await popup.locator('.stream-row').count(), 1);
-  assert.equal(await popup.locator('.stream-row .badge.quality').textContent(), '1080p');
-  assert.equal(await popup.locator('.stream-row select option').count(), 4);
+  await popup.waitForSelector('.stream-card');
+  assert.equal(await popup.locator('.stream-card').count(), 1);
+  assert.equal(await popup.locator('.stream-card .stream-card-badge.quality').textContent(), '1080p');
+  assert.equal(await popup.locator('.stream-card select option').count(), 4);
   await popup.click('.row-btn[title="Copy URL"]');
   await sleep(300);
   assert.match(await popup.evaluate(() => navigator.clipboard.readText()), /master\.m3u8$/);
@@ -522,7 +522,7 @@ test('separate audio: only the master is listed; a picked quality opens the mast
 
 // ── phase 1: detection signals, patterns, titles ────────────────────────────
 
-const readSubtitles = page => page.$$eval('.stream-item .stream-subtitle', els => els.map(e => e.textContent));
+const readSubtitles = page => page.$$eval('.stream-card .stream-card-title', els => els.map(e => e.textContent));
 
 test('error responses are not listed as streams', async () => {
   const page = await openSite('/p/missing', { settle: 3000 });

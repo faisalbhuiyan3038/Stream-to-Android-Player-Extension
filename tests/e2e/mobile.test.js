@@ -164,7 +164,7 @@ test('download page on a phone: fits, thumb-sized controls, quality choice shown
 test('in-page stream menu on a phone page: opens with a tap, stays on screen, thumb-sized', async () => {
   for (const view of Object.values(VIEWS)) {
     const page = await openAt(`${ORIGIN}/p/mobile`, view);
-    await until(() => page.evaluate(() => document.querySelectorAll('.stream-item').length >= 1));
+    await until(() => page.evaluate(() => document.querySelectorAll('.stream-card').length >= 1));
     const btn = await page.$('#video-handler-button');
     const b = await btn.boundingBox();
     assert.ok(b.width >= MIN && b.height >= MIN, `floating button ${b.width}x${b.height}`);

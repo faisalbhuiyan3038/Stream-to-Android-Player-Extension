@@ -38,6 +38,7 @@ window.addEventListener('beforeunload', () => {
 function createStreamMenu() {
   const menu = document.createElement('div');
   menu.id = 'video-handler-menu';
+  menu.classList.add('stream-ui-theme');
   menu.style.display = 'none';
   document.body.appendChild(menu);
   return menu;
@@ -59,338 +60,75 @@ function effectiveUrl(stream) {
 
 function updateMenu() {
   const menu = document.getElementById('video-handler-menu') || createStreamMenu();
+  menu.replaceChildren();
+  const sorted = StreamShared.sortStreamsByQuality(streams);
+  const primary = sorted.filter(stream => !StreamShared.isSecondaryStream(stream));
+  const secondary = sorted.filter(StreamShared.isSecondaryStream);
 
-  menu.replaceChildren(...streams.map(stream => {
-    const name = stream.displayName || stream.name;
-    const subtitle = stream.title || stream.pageTitle || '';
-
-    const item = document.createElement('div');
-    item.className = 'stream-item';
-    item.dataset.url = stream.url;
-    item.title = stream.url;
-
-    const info = document.createElement('div');
-    info.className = 'stream-info';
-
-    const streamName = document.createElement('span');
-    streamName.className = 'stream-name';
-    streamName.textContent = name;
-    info.appendChild(streamName);
-
-    const badges = document.createElement('div');
-    badges.className = 'stream-badges';
-
-    if (stream.quality) {
-      const qualityBadge = document.createElement('span');
-      qualityBadge.className = 'quality-badge';
-      qualityBadge.textContent = stream.quality;
-      badges.appendChild(qualityBadge);
-    }
-
-    if (stream.duration) {
-      const durationBadge = document.createElement('span');
-      durationBadge.className = 'duration-badge';
-      durationBadge.textContent = StreamShared.formatDuration(stream.duration);
-      badges.appendChild(durationBadge);
-    }
-
-    // size of a direct file; DRM / encryption found when the playlist was read (detect.js)
-    if (stream.size && !stream.duration) {
-      const sizeBadge = document.createElement('span');
-      sizeBadge.className = 'duration-badge';
-      sizeBadge.textContent = StreamShared.formatSize(stream.size);
-      badges.appendChild(sizeBadge);
-    }
-    if (stream.drm || stream.encryption) {
-      const lockBadge = document.createElement('span');
-      lockBadge.className = 'drm-badge';
-      lockBadge.textContent = stream.drm ? 'DRM' : 'AES';
-      lockBadge.title = stream.drm ? `Protected (${stream.encryption || 'DRM'}): cannot be downloaded or played here` : `Encrypted (${stream.encryption}); the built-in player and downloader decrypt it`;
-      badges.appendChild(lockBadge);
-    }
-
-    if (pageSubtitles.length > 0) {
-      const subBadge = document.createElement('span');
-      subBadge.className = 'sub-badge';
-      subBadge.textContent = `CC ${pageSubtitles.length}`;
-      subBadge.title = pageSubtitles.map(s => s.label).join('\n');
-      badges.appendChild(subBadge);
-    }
-
-    if (stream.variants && stream.variants.length > 1) {
-      const select = document.createElement('select');
-      select.className = 'v-quality';
-      select.title = 'Quality';
-      const auto = document.createElement('option');
-      auto.value = '';
-      auto.textContent = 'Auto';
-      select.appendChild(auto);
-      for (const variant of stream.variants) {
-        const option = document.createElement('option');
-        option.value = variant.url;
-        option.textContent = variant.label;
-        select.appendChild(option);
-      }
-      select.value = selectedVariants.get(stream.url) || '';
-      select.onclick = e => e.stopPropagation();
-      select.onchange = () => {
-        if (select.value) selectedVariants.set(stream.url, select.value);
-        else selectedVariants.delete(stream.url);
-      };
-      badges.appendChild(select);
-    }
-
-    info.appendChild(badges);
-
-    if (subtitle) {
-      const subtitleEl = document.createElement('span');
-      subtitleEl.className = 'stream-subtitle';
-      subtitleEl.textContent = subtitle;
-      info.appendChild(subtitleEl);
-    }
-
-    const actions = document.createElement('div');
-    actions.className = 'stream-actions';
-
-    const shareButton = createActionButton(
-      'v-action-share',
-      extPlatform === 'android' ? 'Share' : 'Open in External Player',
-      extPlatform === 'android' ? '📤' : '🖥️'
-    );
-    actions.appendChild(shareButton);
-
-    if (extSettings.showCopyIcon !== false) {
-      actions.appendChild(createActionButton('v-action-copy', 'Copy URL', '📋'));
-    }
-
-    if (extSettings.showPlayIcon !== false) {
-      actions.appendChild(createActionButton('v-action-play', 'Play in Browser', '▶️'));
-    }
-
-    if (extSettings.showDownloadIcon) {
-      actions.appendChild(createActionButton('v-action-download', 'Download as MP4', '⬇️'));
-    }
-
-    item.appendChild(info);
-    item.appendChild(actions);
-    return item;
-  }));
-
-  // Inject styles once
-  if (!document.getElementById('video-handler-styles')) {
-    const styles = document.createElement('style');
-    styles.id = 'video-handler-styles';
-    styles.textContent = `
-      .stream-item {
-        display: flex !important;
-        justify-content: space-between !important;
-        align-items: center !important;
-        padding: 8px 12px !important;
-        cursor: pointer !important;
-        border-bottom: 1px solid rgba(255,255,255,0.08) !important;
-        transition: background 0.15s !important;
-      }
-      .stream-item:last-child { border-bottom: none !important; }
-      .stream-item:hover { background: rgba(255,255,255,0.08) !important; }
-      .stream-info {
-        flex: 1 !important;
-        min-width: 0 !important;
-        display: flex !important;
-        flex-direction: column !important;
-        gap: 2px !important;
-      }
-      .stream-name {
-        overflow: hidden !important;
-        text-overflow: ellipsis !important;
-        white-space: nowrap !important;
-        font-size: 13px !important;
-      }
-      .stream-subtitle {
-        font-size: 11px !important;
-        color: rgba(255,255,255,0.5) !important;
-        overflow: hidden !important;
-        text-overflow: ellipsis !important;
-        white-space: nowrap !important;
-      }
-      .stream-badges {
-        display: flex !important;
-        gap: 6px !important;
-        align-items: center !important;
-        margin-top: 2px !important;
-        flex-wrap: wrap !important;
-      }
-      .quality-badge, .duration-badge, .sub-badge {
-        display: inline-block !important;
-        color: white !important;
-        padding: 1px 5px !important;
-        border-radius: 3px !important;
-        font-size: 10px !important;
-        font-weight: 600 !important;
-      }
-      .quality-badge {
-        background: #4CAF50 !important;
-      }
-      .duration-badge {
-        background: #2196F3 !important;
-      }
-      .sub-badge {
-        background: #9C27B0 !important;
-      }
-      .drm-badge {
-        background: #c62828 !important;
-      }
-      .v-quality {
-        background: rgba(255,255,255,0.12) !important;
-        color: white !important;
-        border: none !important;
-        border-radius: 3px !important;
-        font-size: 10px !important;
-        padding: 1px 2px !important;
-        cursor: pointer !important;
-      }
-      .v-quality option { color: black !important; }
-      .stream-actions {
-        display: flex !important;
-        gap: 6px !important;
-        margin-left: 12px !important;
-        flex-shrink: 0 !important;
-        visibility: visible !important;
-        opacity: 1 !important;
-      }
-      .v-handler-btn {
-        all: unset !important;
-        box-sizing: border-box !important;
-        background: none !important;
-        border: none !important;
-        cursor: pointer !important;
-        padding: 4px !important;
-        font-size: 15px !important;
-        line-height: 1 !important;
-        border-radius: 4px !important;
-        transition: background 0.15s !important;
-        display: inline-flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        color: white !important;
-        min-width: 23px !important;
-        min-height: 23px !important;
-        visibility: visible !important;
-        opacity: 1 !important;
-      }
-      .v-handler-btn:hover {
-        background: rgba(255,255,255,0.15) !important;
-      }
-      @media (pointer: coarse) {
-        #video-handler-menu { max-width: 92vw !important; }
-        .stream-item { padding: 12px 12px !important; }
-        .stream-name { font-size: 15px !important; }
-        .v-handler-btn { min-width: 44px !important; min-height: 44px !important; font-size: 22px !important; }
-        .v-quality { font-size: 14px !important; padding: 4px 6px !important; min-height: 40px !important; min-width: 64px !important; }
-        .quality-badge, .duration-badge, .sub-badge, .drm-badge { font-size: 12px !important; }
-      }
-    `;
-    document.head.appendChild(styles);
-  }
-
-  // Wire up buttons
-  menu.querySelectorAll('.stream-item').forEach((item, index) => {
-    const stream = streams[index];
-    if (!stream) return;
-
-    const showFailure = (el, error) => {
-      const origText = el.textContent;
-      el.textContent = '❌';
-      el.title = error || 'Failed';
-      setTimeout(() => el.textContent = origText, 1500);
-    };
-
-    // Asks the background to run an action; el (optional) shows progress/result.
-    const runBackground = (type, el) => {
-      const message = { type, url: effectiveUrl(stream), streamUrl: stream.url };
-      if (!el) {
-        browser.runtime.sendMessage(message).catch(() => {});
-        return;
-      }
-      const origText = el.textContent;
-      el.textContent = '⏳';
-      browser.runtime.sendMessage(message).then(res => {
-        if (res && res.success) {
-          el.textContent = '✅';
-          setTimeout(() => el.textContent = origText, 1500);
-        } else {
-          showFailure(el, res && res.error);
-        }
-      }).catch(() => showFailure(el, 'No response from the extension'));
-    };
-
-    const handleAction = (action, el) => {
-      // Copy/share hand out the master when the picked quality has no sound of its own
-      const url = StreamShared.resolveActionUrl(effectiveUrl(stream), stream).url;
+  const runBackground = async (type, stream) => {
+    const response = await browser.runtime.sendMessage({
+      type,
+      url: effectiveUrl(stream),
+      streamUrl: stream.url
+    });
+    return !!(response && response.success !== false);
+  };
+  const renderCard = (stream, best) => {
+    const actionUrl = () => StreamShared.resolveActionUrl(effectiveUrl(stream), stream).url;
+    const handleAction = async action => {
       if (action === 'copy') {
-        navigator.clipboard.writeText(url).catch(() => {});
-      } else if (action === 'browser') {
-        runBackground('openWebPlayer', null);
-      } else if (action === 'external') {
-        runBackground('openExternalPlayer', el);
-      } else if (action === 'download') {
-        runBackground('downloadStream', el);
-      } else {
-        shareUrl(url, stream.title || stream.displayName || stream.name || ''); // default/share
+        await navigator.clipboard.writeText(actionUrl());
+        return true;
       }
+      if (action === 'browser') return runBackground('openWebPlayer', stream);
+      if (action === 'external') return runBackground('openExternalPlayer', stream);
+      if (action === 'download') return runBackground('downloadStream', stream);
+      shareUrl(actionUrl(), stream.title || stream.displayName || stream.name || '');
+      return true;
     };
-
-    item.onclick = () => {
+    const defaultAction = () => {
       let action = extSettings.defaultTapAction || 'default';
-      if (action === 'default') {
-        action = extPlatform === 'android' ? 'share' : 'copy';
-      }
-      handleAction(action, null);
+      if (action === 'default') action = extPlatform === 'android' ? 'share' : 'copy';
+      return handleAction(action);
     };
+    const actions = [{
+      icon: extPlatform === 'android' ? 'share' : 'external',
+      className: 'v-action-share',
+      title: extPlatform === 'android' ? 'Share' : 'Open in External Player',
+      onClick: () => handleAction(extPlatform === 'android' ? 'share' : 'external')
+    }];
+    if (extSettings.showCopyIcon !== false) actions.push({
+      icon: 'copy', className: 'v-action-copy', title: 'Copy URL', onClick: () => handleAction('copy')
+    });
+    if (extSettings.showPlayIcon !== false) actions.push({
+      icon: 'play', className: 'v-action-play', title: 'Play in Browser', onClick: () => handleAction('browser')
+    });
+    if (extSettings.showDownloadIcon) actions.push({
+      icon: 'download', className: 'v-action-download', title: 'Download as MP4', onClick: () => handleAction('download')
+    });
+    return StreamShared.createStreamCard(document, stream, {
+      best,
+      subtitles: pageSubtitles,
+      selectedVariant: selectedVariants.get(stream.url),
+      onVariantChange: url => url ? selectedVariants.set(stream.url, url) : selectedVariants.delete(stream.url),
+      onCardClick: defaultAction,
+      actions
+    });
+  };
 
-    const btnShare = item.querySelector('.v-action-share');
-    if (btnShare) {
-      btnShare.onclick = (e) => {
-        e.stopPropagation();
-        handleAction(extPlatform === 'android' ? 'share' : 'external', btnShare);
-      };
-    }
-
-    const btnCopy = item.querySelector('.v-action-copy');
-    if (btnCopy) {
-      btnCopy.onclick = (e) => {
-        e.stopPropagation();
-        const origText = btnCopy.textContent;
-        btnCopy.textContent = '✅';
-        setTimeout(() => btnCopy.textContent = origText, 1000);
-        handleAction('copy', null);
-      };
-    }
-
-    const btnPlay = item.querySelector('.v-action-play');
-    if (btnPlay) {
-      btnPlay.onclick = (e) => {
-        e.stopPropagation();
-        handleAction('browser', null);
-      };
-    }
-
-    const btnDownload = item.querySelector('.v-action-download');
-    if (btnDownload) {
-      btnDownload.onclick = (e) => {
-        e.stopPropagation();
-        handleAction('download', btnDownload);
-      };
-    }
-  });
-}
-
-function createActionButton(actionClass, title, label) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = `v-handler-btn ${actionClass}`;
-  button.title = title;
-  button.textContent = label;
-  return button;
+  primary.forEach((stream, index) => menu.appendChild(renderCard(stream, index === 0)));
+  if (secondary.length) {
+    const details = document.createElement('details');
+    details.className = 'secondary-streams';
+    const summary = document.createElement('summary');
+    summary.textContent = `Other / Segments (${secondary.length})`;
+    details.appendChild(summary);
+    const list = document.createElement('div');
+    list.className = 'secondary-stream-list';
+    secondary.forEach(stream => list.appendChild(renderCard(stream, false)));
+    details.appendChild(list);
+    menu.appendChild(details);
+  }
 }
 
 function applyRuntimeState(response = {}) {
@@ -401,7 +139,7 @@ function applyRuntimeState(response = {}) {
 // ─── Floating button: position, drag, visibility ─────────────────────────────
 
 const BUTTON_SIZE = 48;
-const BUTTON_MARGIN = 20;
+const BUTTON_MARGIN = 12;
 const DEFAULT_BUTTON_POS = { side: 'right', yRatio: 1 }; // bottom-right corner
 let buttonLayout = { global: { ...DEFAULT_BUTTON_POS }, sites: {} };
 let lastDragEnd = 0;
@@ -441,14 +179,25 @@ function clamp(value, min, max) {
   return Math.min(Math.max(value, min), Math.max(min, max));
 }
 
+function safeInsets(element) {
+  const styles = window.getComputedStyle(element);
+  return {
+    left: parseFloat(styles.getPropertyValue('--stream-safe-left')) || 0,
+    right: parseFloat(styles.getPropertyValue('--stream-safe-right')) || 0
+  };
+}
+
 // Places the button from the stored {side, yRatio}; independent of the window size.
 function applyButtonPosition(button = document.getElementById('video-handler-button')) {
   if (!button) return;
   const { width, height } = viewportSize();
+  const safe = safeInsets(button);
   const pos = currentButtonPos();
-  const left = pos.side === 'left' ? BUTTON_MARGIN : width - BUTTON_SIZE - BUTTON_MARGIN;
+  const minLeft = safe.left + BUTTON_MARGIN;
+  const maxLeft = width - BUTTON_SIZE - safe.right - BUTTON_MARGIN;
+  const left = pos.side === 'left' ? minLeft : maxLeft;
   const top = clamp(pos.yRatio * (height - BUTTON_SIZE), BUTTON_MARGIN, height - BUTTON_SIZE - BUTTON_MARGIN);
-  button.style.left = `${Math.max(0, left)}px`;
+  button.style.left = `${clamp(left, minLeft, maxLeft)}px`;
   button.style.top = `${top}px`;
   button.style.right = 'auto';
   button.style.bottom = 'auto';
@@ -463,9 +212,12 @@ function positionMenu() {
   const { width, height } = viewportSize();
   const rect = button.getBoundingClientRect();
   const gap = 8;
-  const edge = 8;
+  const verticalEdge = 8;
+  const safe = safeInsets(menu);
+  const edgeLeft = safe.left + BUTTON_MARGIN;
+  const edgeRight = safe.right + BUTTON_MARGIN;
   const openUp = rect.top + rect.height / 2 > height / 2;
-  const space = openUp ? rect.top - gap - edge : height - rect.bottom - gap - edge;
+  const space = openUp ? rect.top - gap - verticalEdge : height - rect.bottom - gap - verticalEdge;
   menu.style.maxHeight = `${Math.max(120, Math.min(350, space))}px`;
   if (openUp) {
     menu.style.top = 'auto';
@@ -476,10 +228,10 @@ function positionMenu() {
   }
   if (rect.left + rect.width / 2 > width / 2) {
     menu.style.left = 'auto';
-    menu.style.right = `${Math.max(edge, width - rect.right)}px`;
+    menu.style.right = `${Math.max(edgeRight, width - rect.right)}px`;
   } else {
     menu.style.right = 'auto';
-    menu.style.left = `${Math.max(edge, rect.left)}px`;
+    menu.style.left = `${Math.max(edgeLeft, rect.left)}px`;
   }
 }
 
@@ -488,6 +240,8 @@ function toggleMenu() {
   if (!menu) return;
   const opening = menu.style.display === 'none';
   menu.style.display = opening ? 'block' : 'none';
+  const button = document.getElementById('video-handler-button');
+  if (button) button.setAttribute('aria-expanded', String(opening));
   if (opening) positionMenu();
   wakeButton();
 }
@@ -528,6 +282,7 @@ function updateButtonVisibility() {
   if (hidden) {
     const menu = document.getElementById('video-handler-menu');
     if (menu) menu.style.display = 'none';
+    button.setAttribute('aria-expanded', 'false');
   } else {
     applyButtonPosition(button);
     wakeButton();
@@ -551,6 +306,7 @@ function setupButtonDrag(button) {
     button.classList.add('v-dragging');
     const menu = document.getElementById('video-handler-menu');
     if (menu) menu.style.display = 'none';
+    button.setAttribute('aria-expanded', 'false');
     if (navigator.vibrate && drag.type === 'touch') navigator.vibrate(15);
   };
 
@@ -578,7 +334,8 @@ function setupButtonDrag(button) {
       startDragging();
     }
     const { width, height } = viewportSize();
-    button.style.left = `${clamp(drag.left + dx, 0, width - BUTTON_SIZE)}px`;
+    const safe = safeInsets(button);
+    button.style.left = `${clamp(drag.left + dx, safe.left + BUTTON_MARGIN, width - BUTTON_SIZE - safe.right - BUTTON_MARGIN)}px`;
     button.style.top = `${clamp(drag.top + dy, 0, height - BUTTON_SIZE)}px`;
     button.style.right = 'auto';
     button.style.bottom = 'auto';
@@ -609,13 +366,14 @@ function setupButtonDrag(button) {
 }
 
 function createFloatingButton() {
-  const button = document.createElement('div');
+  const button = document.createElement('button');
+  button.type = 'button';
   button.id = 'video-handler-button';
-  button.innerHTML = '▶️';
+  button.classList.add('stream-ui-theme');
+  button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 10 6-10 6z"/></svg>';
   button.style.display = 'none';
-  button.setAttribute('role', 'button');
-  button.setAttribute('tabindex', '0');
   button.setAttribute('aria-label', 'Detected streams (drag to move)');
+  button.setAttribute('aria-expanded', 'false');
   document.body.appendChild(button);
   applyButtonPosition(button);
   setupButtonDrag(button);
@@ -629,12 +387,6 @@ function createFloatingButton() {
     if (now - lastClickTime < 300) return; // Prevent double-fire on touch devices
     lastClickTime = now;
     toggleMenu();
-  });
-  button.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      toggleMenu();
-    }
   });
   button.addEventListener('pointerenter', wakeButton);
   button.addEventListener('focus', wakeButton);
