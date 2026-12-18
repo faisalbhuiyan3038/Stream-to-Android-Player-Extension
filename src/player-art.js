@@ -249,7 +249,7 @@ async function main() {
     // silence without it); extension pages are allowed to read it, CORS headers or not
     ...(needsCrossOriginAttr() ? { moreVideoAttr: { controls: false, preload: 'auto', crossOrigin: 'anonymous' } } : {}),
     autoPlayback: false, // resume is ours (shared with the other players)
-    autoOrientation: true,
+    autoOrientation: false,
     airplay: false,
     lock: mobile,
     gesture: true,

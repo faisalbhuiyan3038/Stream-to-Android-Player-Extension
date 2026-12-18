@@ -171,15 +171,21 @@ export function makeToast(el, ms = 10000) {
   };
 }
 
-// Fullscreen on a phone: turn to landscape for landscape videos (best effort; needs fullscreen).
+export function shouldLockLandscape(videoWidth, videoHeight) {
+  return videoWidth > 0 && videoHeight > 0 && videoWidth / videoHeight > 1.15;
+}
+
+// Fullscreen on a phone: turn to landscape only for clearly landscape videos.
 export function lockOrientationOnFullscreen(video) {
   document.addEventListener('fullscreenchange', () => {
     const o = screen.orientation;
     if (!o || !o.lock) return;
     if (document.fullscreenElement) {
-      if (video.videoWidth > video.videoHeight) o.lock('landscape').catch(() => {});
-    } else if (o.unlock) {
-      try { o.unlock(); } catch { /* not locked */ }
+      if (shouldLockLandscape(video.videoWidth, video.videoHeight)) {
+        o.lock('landscape').catch(() => {});
+        return;
+      }
     }
+    if (o.unlock) try { o.unlock(); } catch { /* not locked */ }
   });
 }

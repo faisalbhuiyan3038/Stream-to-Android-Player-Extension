@@ -147,6 +147,13 @@ media-player media-outlet video {
   object-fit: contain;
 }
 
+/* Hide idle seek bars outright; their library opacity transitions can leave a faint line behind. */
+media-player[data-user-idle] media-time-slider { display: none !important; }
+#player-container shaka-controls-container:not([shown=true]) .shaka-seek-bar-container {
+  display: none !important;
+}
+#art .art-video-player.art-mini-progress-bar .art-bottom { display: none !important; }
+
 /* Touch screens: controls of at least 44 CSS px (Android asks for 48dp targets) */
 @media (pointer: coarse) {
   media-player { --media-button-size: 48px; }

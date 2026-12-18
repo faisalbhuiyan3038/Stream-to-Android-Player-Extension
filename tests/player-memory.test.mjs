@@ -1,7 +1,7 @@
 // Unit tests for src/player-memory.mjs (resume position, speed, preferred quality).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { videoKey, createMemory, closestHeight, formatClock } from '../src/player-memory.mjs';
+import { videoKey, createMemory, closestHeight, formatClock, shouldLockLandscape } from '../src/player-memory.mjs';
 
 const fakeStorage = () => {
   const m = new Map();
@@ -73,4 +73,11 @@ test('closestHeight and formatClock', () => {
   assert.equal(closestHeight([720], 0), null);
   assert.equal(formatClock(65), '1:05');
   assert.equal(formatClock(3725), '1:02:05');
+});
+
+test('orientation locks only clearly landscape video dimensions', () => {
+  assert.equal(shouldLockLandscape(1920, 1080), true);
+  assert.equal(shouldLockLandscape(115, 100), false, 'the 1.15 threshold is strict');
+  assert.equal(shouldLockLandscape(1080, 1920), false);
+  assert.equal(shouldLockLandscape(1920, 0), false, 'unknown dimensions do not trigger a lock');
 });
