@@ -1,0 +1,60 @@
+name: Build Firefox XPI
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Build extension bundles
+        run: npm run build
+
+      - name: Run tests
+        run: npm test
+
+      - name: Package Firefox extension
+        run: npm run release:firefox -- --no-bundle
+
+      - name: Prepare XPI artifact
+        shell: bash
+        run: |
+          version=$(node -p "require('./manifest.firefox.json').version")
+          release_zip="releases/Stream-to-Player-v${version}-firefox-min.zip"
+          artifact_dir="${RUNNER_TEMP}/extension-artifact"
+          test -s "$release_zip"
+          mkdir -p "$artifact_dir"
+          cp "$release_zip" "$artifact_dir/stream-to-android-player-v${version}-firefox.xpi"
+          unzip -tq "$artifact_dir/stream-to-android-player-v${version}-firefox.xpi"
+          echo "Firefox XPI is available in the **stream-to-android-player-xpi** artifact." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload XPI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stream-to-android-player-xpi
+          path: ${{ runner.temp }}/extension-artifact/*.xpi
+          if-no-files-found: error
+          retention-days: 14
