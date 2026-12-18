@@ -14,6 +14,7 @@ import { startFileCache, onComplete, saveCached, attachSaver } from './player-ca
 import { createAudioFx, prepareVideoForAudio } from './audio-fx.mjs';
 import { createAudioControl, attachAudioKeys } from './audio-ui.mjs';
 import { isLocalMode, chooseLocalFile } from './local-file.mjs';
+import { lockOrientationOnFullscreen } from './player-memory.mjs';
 
 async function readSettings() {
   try {
@@ -174,12 +175,13 @@ async function init() {
   // the video height.
   const ui = new shaka.ui.Overlay(player, container, video);
   await player.attach(video);
+  lockOrientationOnFullscreen(video);
   ui.configure({
     seekOnTaps: true,              // double-tap left/right = -/+ 10 s
     tapSeekDistance: 10,
     doubleClickForFullscreen: true,
     enableFullscreenOnRotation: true,
-    forceLandscapeOnFullscreen: true,
+    forceLandscapeOnFullscreen: false,
     enableKeyboardPlaybackControls: true,
     overflowMenuButtons: ['captions', 'quality', 'language', 'playback_rate', 'picture_in_picture', 'loop', 'statistics']
   });
