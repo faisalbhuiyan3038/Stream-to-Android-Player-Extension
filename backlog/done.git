@@ -29,7 +29,7 @@ I created a `native-host` folder inside your extension directory with the necess
 
 ### Note on Native Messaging setup
 > [!NOTE]
-> If you test the Native Messaging flow on Chromium (Chrome/Edge/Brave), you will need to open `chrome_manifest.json` and replace `<REPLACE_WITH_YOUR_EXTENSION_ID>` with the actual Extension ID string once it is loaded unpacked. Then run `install.bat`. For Firefox, it's already configured to use the ID specified in `manifest.json` (`faisalbhuiyan@mozilla`).
+> If you test the Native Messaging flow on Chromium (Chrome/Edge/Brave), you will need to open `chrome_manifest.json` and replace `<REPLACE_WITH_YOUR_EXTENSION_ID>` with the actual Extension ID string once it is loaded unpacked. Then run `install.bat`. For Firefox, it's already configured to use the ID specified in `manifest.json` (`{87f044f3-972b-4b73-9a37-92ac9a79d0cf}`).
 
 ## Web Player Integration (Vidstack)
 - **Bundling Setup:** Added a `package.json` to the extension directory. Installed `vidstack` and `esbuild` as dependencies to locally bundle the player. Run `npm run build` anytime you modify `src/player.js`.

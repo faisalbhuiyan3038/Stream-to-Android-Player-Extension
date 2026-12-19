@@ -43,7 +43,7 @@ PY
 
 for d in "${FIREFOX_DIRS[@]}"; do
   mkdir -p "$d"
-  write_manifest "$d/$NAME.json" allowed_extensions "faisalbhuiyan@mozilla"
+  write_manifest "$d/$NAME.json" allowed_extensions "{87f044f3-972b-4b73-9a37-92ac9a79d0cf}"
   echo "Firefox manifest: $d/$NAME.json"
 done
 
