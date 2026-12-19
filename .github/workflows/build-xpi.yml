@@ -46,6 +46,18 @@ jobs:
           release_zip="releases/Stream-to-Player-v${version}-firefox-min.zip"
           artifact_dir="${RUNNER_TEMP}/extension-artifact"
           test -s "$release_zip"
+          node - "$release_zip" <<'NODE'
+          const AdmZip = require('adm-zip');
+          const expected = require('./manifest.firefox.json').browser_specific_settings;
+          const packaged = JSON.parse(new AdmZip(process.argv[2]).readAsText('manifest.json')).browser_specific_settings;
+          const uuidV4 = /^\{[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\}$/i;
+          if (!uuidV4.test(expected.gecko.id) ||
+              expected.gecko_android?.id !== expected.gecko.id ||
+              packaged.gecko.id !== expected.gecko.id ||
+              packaged.gecko_android?.id !== expected.gecko_android?.id) {
+            throw new Error('Firefox add-on IDs must be the same UUIDv4 in the source and package manifests');
+          }
+          NODE
           mkdir -p "$artifact_dir"
           cp "$release_zip" "$artifact_dir/stream-to-android-player-v${version}-firefox.xpi"
           unzip -tq "$artifact_dir/stream-to-android-player-v${version}-firefox.xpi"

@@ -12,7 +12,7 @@ set "EXT_ID=%~1"
 
 :: Use Python to write the manifest files so backslashes are correctly escaped in JSON
 echo [1/3] Writing Firefox manifest...
-python -c "import json; d={'name':'stream_player_host','description':'Stream to Android Player Native Host','path': r'%HOST_BAT%','type':'stdio','allowed_extensions':['faisalbhuiyan@mozilla']}; open(r'%DIR%firefox_manifest.json','w').write(json.dumps(d,indent=2))"
+python -c "import json; d={'name':'stream_player_host','description':'Stream to Android Player Native Host','path': r'%HOST_BAT%','type':'stdio','allowed_extensions':['{87f044f3-972b-4b73-9a37-92ac9a79d0cf}']}; open(r'%DIR%firefox_manifest.json','w').write(json.dumps(d,indent=2))"
 if %ERRORLEVEL% NEQ 0 (
     echo ERROR: Python failed. Please make sure Python 3 is installed and in your PATH.
     pause

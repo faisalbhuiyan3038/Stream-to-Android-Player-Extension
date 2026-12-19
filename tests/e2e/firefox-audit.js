@@ -20,8 +20,8 @@ const { chromium } = require('playwright');
 const { startServer, ORIGIN } = require('./server');
 const { stageExtension } = require('./stage');
 
-const ADDON_ID = 'faisalbhuiyan@mozilla';
-const WIDGET_ID = 'faisalbhuiyan_mozilla-browser-action';
+const ADDON_ID = '{87f044f3-972b-4b73-9a37-92ac9a79d0cf}';
+const WIDGET_ID = `${ADDON_ID.replace(/[^a-z0-9_-]/gi, '_')}-browser-action`;
 const UUID = '6f1c2a51-6d5e-4c2a-9a59-5a2b0c3d4e5f';
 const VIEW = { width: 1280, height: 800 };
 const HOOKED = ['popup.html', 'player.html', 'player-shaka.html', 'player-art.html', 'download.html'];

@@ -6,10 +6,11 @@
   "author": "Faisal Bhuiyan",
   "browser_specific_settings": {
     "gecko": {
-      "id": "faisalbhuiyan@mozilla",
+      "id": "{87f044f3-972b-4b73-9a37-92ac9a79d0cf}",
       "strict_min_version": "109.0"
     },
     "gecko_android": {
+      "id": "{87f044f3-972b-4b73-9a37-92ac9a79d0cf}",
       "strict_min_version": "109.0"
     }
   },
