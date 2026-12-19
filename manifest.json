@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Stream to Android Player",
-  "version": "2.0",
+  "version": "2.2",
   "description": "Detect streaming videos and open them in an external video player",
   "author": "Faisal Bhuiyan",
   "browser_specific_settings": {
@@ -36,86 +36,49 @@
   },
   "content_scripts": [
     {
-      "matches": [
-        "<all_urls>"
-      ],
-      "css": [
-        "styles.css",
-        "stream-ui.css"
-      ],
-      "js": [
-        "shared.js",
-        "content.js"
-      ]
+      "matches": ["<all_urls>"],
+      "css": ["styles.css", "stream-ui.css"],
+      "js": ["shared.js", "content.js"]
     },
     {
-      "matches": [
-        "<all_urls>"
-      ],
+      "matches": ["<all_urls>"],
       "all_frames": true,
       "match_about_blank": true,
       "match_origin_as_fallback": true,
       "run_at": "document_start",
-      "js": [
-        "shared.js",
-        "web-audio.bundle.js"
-      ]
+      "js": ["shared.js", "web-audio.bundle.js"]
     },
     {
-      "matches": [
-        "*://*.facebook.com/*",
-        "*://*.instagram.com/*"
-      ],
-      "js": [
-        "sites/meta-content.js"
-      ],
+      "matches": ["*://*.facebook.com/*", "*://*.instagram.com/*"],
+      "js": ["sites/meta-content.js"],
       "run_at": "document_end",
       "all_frames": true
     },
     {
-      "matches": [
-        "https://*.bilibili.com/*",
-        "https://*.bilibili.tv/*"
-      ],
-      "js": [
-        "sites/bilibili-content.js"
-      ],
+      "matches": ["https://*.bilibili.com/*", "https://*.bilibili.tv/*"],
+      "js": ["sites/bilibili-content.js"],
       "run_at": "document_start"
     },
     {
-      "matches": [
-        "*://*.vimeo.com/*"
-      ],
-      "js": [
-        "sites/vimeo-content.js"
-      ],
+      "matches": ["*://*.vimeo.com/*"],
+      "js": ["sites/vimeo-content.js"],
       "run_at": "document_start",
       "all_frames": true
     },
     {
-      "matches": [
-        "*://*.iq.com/*"
-      ],
-      "js": [
-        "sites/iqiyi-content.js"
-      ],
+      "matches": ["*://*.iq.com/*"],
+      "js": ["sites/iqiyi-content.js"],
       "run_at": "document_start",
       "all_frames": true
     },
     {
-      "matches": [
-        "https://*/*"
-      ],
-      "js": [
-        "sites/yasyadong.js"
-      ],
+      "matches": ["https://*/*"],
+      "js": ["sites/yasyadong.js"],
       "run_at": "document_start",
       "all_frames": true
     }
   ],
-  "host_permissions": [
-    "<all_urls>"
-  ],
+  "host_permissions": ["<all_urls>"],
   "permissions": [
     "webRequest",
     "tabs",
@@ -127,9 +90,7 @@
     "declarativeNetRequest",
     "contextMenus"
   ],
-  "optional_permissions": [
-    "nativeMessaging"
-  ],
+  "optional_permissions": [],
   "web_accessible_resources": [
     {
       "resources": [
@@ -138,42 +99,23 @@
         "player-art.html",
         "audio-worklet.bundle.js"
       ],
-      "matches": [
-        "<all_urls>"
-      ]
+      "matches": ["<all_urls>"]
     },
     {
-      "resources": [
-        "sites/bilibili-main.js"
-      ],
-      "matches": [
-        "https://*.bilibili.com/*",
-        "https://*.bilibili.tv/*"
-      ]
+      "resources": ["sites/bilibili-main.js"],
+      "matches": ["https://*.bilibili.com/*", "https://*.bilibili.tv/*"]
     },
     {
-      "resources": [
-        "sites/vimeo-main.js"
-      ],
-      "matches": [
-        "*://*.vimeo.com/*"
-      ]
+      "resources": ["sites/vimeo-main.js"],
+      "matches": ["*://*.vimeo.com/*"]
     },
     {
-      "resources": [
-        "sites/iqiyi-main.js"
-      ],
-      "matches": [
-        "*://*.iq.com/*"
-      ]
+      "resources": ["sites/iqiyi-main.js"],
+      "matches": ["*://*.iq.com/*"]
     },
     {
-      "resources": [
-        "sites/yasyadong-main.js"
-      ],
-      "matches": [
-        "https://*/*"
-      ]
+      "resources": ["sites/yasyadong-main.js"],
+      "matches": ["https://*/*"]
     }
   ],
   "icons": {
