@@ -4,21 +4,21 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
+  width: 46px;
+  height: 46px;
   min-width: 44px;
   min-height: 44px;
   padding: 0;
-  border: 1px solid var(--stream-accent-border);
-  border-radius: 16px;
-  background: var(--surface);
-  box-shadow: 0 8px 26px rgba(0,0,0,0.42);
-  color: var(--stream-accent);
+  border: 1px solid rgba(79, 70, 229, 0.25);
+  border-radius: 14px;
+  background: #FFFFFF;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.16), 0 1px 4px rgba(15, 23, 42, 0.08);
+  color: #4F46E5;
   cursor: grab;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-  transition: opacity 0.3s, transform 0.2s, border-color 0.16s, background 0.16s;
+  transition: opacity 0.25s, transform 0.18s, border-color 0.15s, background 0.15s, box-shadow 0.15s;
 }
 
 #video-handler-button svg {
@@ -26,25 +26,26 @@
   height: 21px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.8;
+  stroke-width: 1.9;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
 #video-handler-button:hover {
-  border-color: rgba(155,140,255,0.55);
-  background: var(--surface-raised);
+  border-color: rgba(79, 70, 229, 0.5);
+  background: #F5F7FF;
   opacity: 1;
   transform: scale(1.04);
+  box-shadow: 0 8px 24px rgba(79, 70, 229, 0.22);
 }
 
 #video-handler-button:focus-visible {
-  outline: 2px solid var(--stream-focus);
+  outline: 2px solid rgba(79, 70, 229, 0.6);
   outline-offset: 3px;
 }
 
 #video-handler-button.v-faded {
-  opacity: 0.55;
+  opacity: 0.62;
   transform: scale(0.94);
 }
 
@@ -58,31 +59,31 @@
   position: fixed !important;
   z-index: 999998 !important;
   box-sizing: border-box !important;
-  width: min(360px, calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))) !important;
+  width: min(360px, calc(100vw - 20px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))) !important;
   min-width: 0 !important;
   max-width: 100vw !important;
-  max-height: 350px;
+  max-height: 400px;
   padding: 10px;
   overflow-x: hidden;
   overflow-y: auto;
-  border: 1px solid rgba(255,255,255,0.08);
+  border: 1px solid rgba(15, 23, 42, 0.12);
   border-radius: 16px;
-  background: var(--stream-overlay);
-  box-shadow: var(--stream-shadow);
-  color: #E8EDF7;
-  font-family: 'Plus Jakarta Sans', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  font-size: 14px;
+  background: rgba(248, 250, 252, 0.97);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.18), 0 2px 8px rgba(15, 23, 42, 0.08);
+  color: #0F172A;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 13.5px;
   line-height: 1.45;
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
-  scrollbar-color: rgba(255,255,255,0.18) transparent;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  scrollbar-color: rgba(15, 23, 42, 0.22) transparent;
 }
 
-#video-handler-menu::-webkit-scrollbar { width: 4px; }
+#video-handler-menu::-webkit-scrollbar { width: 5px; }
 #video-handler-menu::-webkit-scrollbar-track { background: transparent; }
 #video-handler-menu::-webkit-scrollbar-thumb {
-  border-radius: 4px;
-  background: rgba(255,255,255,0.15);
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.18);
 }
 
 #video-handler-menu .stream-card {
@@ -94,15 +95,20 @@
   opacity: 1 !important;
 }
 
-#video-handler-menu .stream-card-action {
-  flex: 1 1 44px !important;
-  min-width: 44px !important;
-  min-height: 44px !important;
-}
-
 #video-handler-menu .secondary-streams { margin-bottom: 0; }
 
-@media (max-width: 360px) {
-  #video-handler-menu { padding: 8px; }
+/* Mobile / narrow screens: bottom-sheet presentation */
+@media (max-width: 520px) {
+  #video-handler-menu {
+    left: calc(10px + env(safe-area-inset-left, 0px)) !important;
+    right: calc(10px + env(safe-area-inset-right, 0px)) !important;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+    top: auto !important;
+    width: auto !important;
+    max-height: 62vh !important;
+    padding: 12px 10px 14px;
+    border-radius: 20px;
+    box-shadow: 0 -8px 32px rgba(15, 23, 42, 0.20), 0 0 0 1px rgba(15, 23, 42, 0.08);
+  }
   #video-handler-menu .stream-card { padding: 11px; }
 }

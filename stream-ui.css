@@ -1,20 +1,21 @@
 .stream-ui-theme {
-  color-scheme: dark;
-  --surface: #12161F;
-  --surface-raised: #171C27;
-  --hairline: rgba(255,255,255,0.08);
-  --muted: rgba(232,237,247,0.58);
-  --accent: #9B8CFF;
-  --stream-bg: #0B0E14;
-  --stream-text: #E8EDF7;
-  --stream-accent: #C0B7FF;
-  --stream-accent-border: rgba(155,140,255,0.28);
-  --stream-focus: rgba(155,140,255,0.72);
-  --stream-overlay: rgba(11,14,20,0.97);
-  --stream-shadow: 0 12px 38px rgba(0,0,0,0.52);
+  color-scheme: light;
+  --surface: #FFFFFF;
+  --surface-raised: #F4F6FA;
+  --hairline: rgba(15, 23, 42, 0.10);
+  --muted: #64748B;
+  --accent: #4F46E5;
+  --stream-bg: #F8FAFC;
+  --stream-text: #0F172A;
+  --stream-accent: #4338CA;
+  --stream-accent-soft: #EEF2FF;
+  --stream-accent-border: rgba(79, 70, 229, 0.28);
+  --stream-focus: rgba(79, 70, 229, 0.55);
+  --stream-overlay: rgba(255, 255, 255, 0.96);
+  --stream-shadow: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
   --stream-safe-left: env(safe-area-inset-left, 0px);
   --stream-safe-right: env(safe-area-inset-right, 0px);
-  font-family: 'Plus Jakarta Sans', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   color: var(--stream-text);
   font-variant-numeric: tabular-nums;
 }
@@ -22,30 +23,34 @@
 .stream-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  padding: 13px;
+  padding: 11px 12px;
   overflow: hidden;
   border: 1px solid var(--hairline);
-  border-radius: 15px;
+  border-radius: 12px;
   background: var(--surface);
   color: var(--stream-text);
   text-align: left;
-  transition: border-color 0.16s, background 0.16s, transform 0.16s;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
 }
 
 .stream-card.is-best {
-  border-color: rgba(155,140,255,0.38);
-  background: linear-gradient(145deg, rgba(155,140,255,0.09), var(--surface) 52%);
+  border-color: var(--stream-accent-border);
+  background: linear-gradient(180deg, #F5F7FF 0%, #FFFFFF 60%);
 }
 
-.stream-card[data-state="success"] { border-color: rgba(127,224,178,0.65); }
-.stream-card[data-state="error"] { border-color: rgba(255,157,164,0.72); }
+.stream-card[data-state="success"] { border-color: #16A34A; }
+.stream-card[data-state="error"] { border-color: #DC2626; }
 
 .stream-card[tabindex="0"] { cursor: pointer; }
-.stream-card[tabindex="0"]:hover { border-color: rgba(155,140,255,0.38); }
+.stream-card[tabindex="0"]:hover {
+  border-color: rgba(79, 70, 229, 0.36);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.07);
+}
 .stream-card:focus-visible {
   outline: 2px solid var(--stream-focus);
   outline-offset: 2px;
@@ -54,37 +59,39 @@
 .stream-card-info {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   width: 100%;
   min-width: 0;
 }
 
-.stream-card-name,
+.stream-card-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  max-width: 100%;
+  overflow: hidden;
+  color: #0F172A;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+
 .stream-card-title {
   display: block;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.stream-card-name {
-  color: #E8EDF7;
-  font-size: 14px;
-  font-weight: 620;
-  letter-spacing: -0.01em;
-}
-
-.stream-card-title {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11.5px;
 }
 
 .stream-card-meta {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
   color: var(--muted);
   font-size: 11px;
@@ -95,58 +102,63 @@
   align-items: center;
   width: fit-content;
   max-width: 100%;
-  padding: 3px 8px;
+  padding: 2px 7px;
   overflow: hidden;
   border: 1px solid var(--hairline);
   border-radius: 999px;
-  background: rgba(255,255,255,0.04);
-  color: #D7DEEB;
+  background: #F1F5F9;
+  color: #334155;
   font-size: 10px;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .stream-card-badge.quality {
-  border-color: rgba(155,140,255,0.2);
-  background: rgba(155,140,255,0.13);
+  border-color: rgba(79, 70, 229, 0.22);
+  background: var(--stream-accent-soft);
   color: var(--stream-accent);
 }
-.stream-card-badge.duration { color: #C5CDDB; }
+.stream-card-badge.duration { color: #475569; }
 .stream-card-badge.subs {
-  background: rgba(111,181,255,0.1);
-  color: #9BCBFF;
+  border-color: rgba(2, 132, 199, 0.22);
+  background: #E0F2FE;
+  color: #0369A1;
 }
 .stream-card-badge.drm {
-  background: rgba(255,125,133,0.1);
-  color: #FF9DA4;
+  border-color: rgba(220, 38, 38, 0.22);
+  background: #FEE2E2;
+  color: #B91C1C;
 }
 .stream-card-badge.best {
-  border-color: rgba(155,140,255,0.3);
-  background: rgba(155,140,255,0.16);
-  color: var(--stream-accent);
+  border-color: rgba(79, 70, 229, 0.30);
+  background: var(--accent);
+  color: #FFFFFF;
   font-size: 9px;
-  font-weight: 750;
-  letter-spacing: 0.1em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .stream-card-quality {
   min-width: 0;
   max-width: 100%;
   min-height: 30px;
-  padding: 4px 8px;
+  padding: 3px 8px;
   border: 1px solid var(--hairline);
   border-radius: 8px;
-  background: var(--surface-raised);
+  background: var(--surface);
   color: var(--stream-text);
   font: inherit;
+  font-size: 12px;
 }
 
 .stream-card-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
-  gap: 7px;
+  gap: 6px;
   width: 100%;
   min-width: 0;
 }
@@ -154,76 +166,106 @@
 .stream-card-action {
   display: grid;
   place-items: center;
-  flex: 1 1 44px;
-  min-width: 44px;
-  max-width: 56px;
-  min-height: 44px;
-  padding: 8px;
+  flex: 0 0 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 7px;
   border: 1px solid var(--hairline);
-  border-radius: 11px;
+  border-radius: 10px;
   background: var(--surface-raised);
-  color: #C8D0DF;
+  color: #334155;
   cursor: pointer;
-  transition: background 0.16s, color 0.16s, border-color 0.16s, transform 0.16s;
+  transition: background 0.14s, color 0.14s, border-color 0.14s, transform 0.12s;
+}
+
+/* Primary emphasis for Download action when present */
+.stream-card-action[data-action="download"],
+.stream-card-action[title*="Download" i],
+.stream-card-action[aria-label*="Download" i] {
+  flex: 1 1 auto;
+  max-width: 140px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #FFFFFF;
+}
+
+.stream-card-action[data-action="download"]:hover:not(:disabled),
+.stream-card-action[title*="Download" i]:hover:not(:disabled),
+.stream-card-action[aria-label*="Download" i]:hover:not(:disabled) {
+  border-color: var(--stream-accent);
+  background: var(--stream-accent);
+  color: #FFFFFF;
 }
 
 .stream-card-action svg {
-  width: 18px;
-  height: 18px;
+  width: 17px;
+  height: 17px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.8;
+  stroke-width: 1.85;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
 .stream-card-action:hover:not(:disabled) {
-  border-color: rgba(155,140,255,0.35);
-  background: rgba(155,140,255,0.13);
-  color: #D0C9FF;
+  border-color: rgba(79, 70, 229, 0.35);
+  background: var(--stream-accent-soft);
+  color: var(--stream-accent);
 }
 .stream-card-action:active:not(:disabled) { transform: scale(0.96); }
 .stream-card-action:focus-visible {
   outline: 2px solid var(--stream-focus);
   outline-offset: 2px;
 }
-.stream-card-action:disabled { opacity: 0.8; }
+.stream-card-action:disabled { opacity: 0.65; }
 .stream-card-action[data-state="pending"] { color: var(--stream-accent); }
-.stream-card-action[data-state="success"] { color: #7FE0B2; }
-.stream-card-action[data-state="error"] { color: #FF9DA4; }
-.stream-card-action[data-state="success"]::after { content: '✓'; }
-.stream-card-action[data-state="error"]::after { content: '×'; }
+.stream-card-action[data-state="success"] { color: #16A34A; border-color: #86EFAC; background: #F0FDF4; }
+.stream-card-action[data-state="error"] { color: #DC2626; border-color: #FCA5A5; background: #FEF2F2; }
+.stream-card-action[data-state="success"]::after { content: '✓'; font-weight: 700; }
+.stream-card-action[data-state="error"]::after { content: '×'; font-weight: 700; }
 .stream-card-action[data-state="success"] svg,
 .stream-card-action[data-state="error"] svg { display: none; }
 
 .secondary-streams {
   width: 100%;
   max-width: 100%;
-  margin: 0 0 14px;
+  margin: 0 0 12px;
   overflow: hidden;
   border: 1px solid var(--hairline);
-  border-radius: 14px;
-  background: rgba(18,22,31,0.62);
+  border-radius: 12px;
+  background: #F1F5F9;
 }
 
 .secondary-streams > summary {
   display: flex;
   align-items: center;
-  min-height: 44px;
-  padding: 10px 13px;
-  color: #BEC7D6;
-  font-size: 13px;
-  font-weight: 550;
+  min-height: 40px;
+  padding: 8px 12px;
+  color: #334155;
+  font-size: 12.5px;
+  font-weight: 600;
   cursor: pointer;
   list-style-position: inside;
 }
 
 .secondary-streams[open] > summary { border-bottom: 1px solid var(--hairline); }
-.secondary-stream-list { display: grid; gap: 10px; padding: 10px; }
-.secondary-stream-list .stream-card { background: rgba(255,255,255,0.025); }
+.secondary-stream-list { display: grid; gap: 8px; padding: 8px; }
+.secondary-stream-list .stream-card { background: var(--surface); }
 .stream-empty { color: var(--muted); }
 
-@media (pointer: coarse) {
-  .stream-card-action { min-width: 44px; min-height: 44px; }
-  .stream-card-quality { min-height: 44px; font-size: 14px; }
+@media (pointer: coarse), (max-width: 520px) {
+  .stream-card { padding: 12px; gap: 10px; }
+  .stream-card-action {
+    flex: 0 0 42px;
+    min-width: 42px;
+    min-height: 42px;
+  }
+  .stream-card-action[data-action="download"],
+  .stream-card-action[title*="Download" i],
+  .stream-card-action[aria-label*="Download" i] {
+    flex: 1 1 auto;
+    min-height: 44px;
+    max-width: none;
+  }
+  .stream-card-quality { min-height: 40px; font-size: 13.5px; }
 }
